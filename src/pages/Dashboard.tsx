@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { motion } from 'framer-motion';
-import { Vote, ShieldCheck, BarChart3, Clock, CheckCircle2, AlertCircle, ArrowRight, Fingerprint, User, MapPin, Hash } from 'lucide-react';
+import { Vote, ShieldCheck, BarChart3, Clock, CheckCircle2, AlertCircle, ArrowRight, Fingerprint, User, MapPin, Hash, Server, Users } from 'lucide-react';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
@@ -8,7 +8,7 @@ import { Progress } from '@/components/ui/progress';
 import { useAppStore } from '@/store/useAppStore';
 import { apiService } from '@/services/apiService';
 import { useNavigate } from 'react-router-dom';
-import type { ElectionRecord } from '@/services/dbService';
+import type { CandidateRecord, ElectionRecord } from '@/services/dbService';
 
 const statusConfig = {
   active: { label: 'Active', color: 'bg-biochain-success/20 text-biochain-success border-biochain-success/30' },
@@ -16,7 +16,7 @@ const statusConfig = {
   completed: { label: 'Completed', color: 'bg-muted-foreground/20 text-muted-foreground border-muted-foreground/30' },
 };
 
-function VoterInfoCard({ voter }: { voter: any }) {
+function VoterInfoCard({ voter, boothName }: { voter: any; boothName?: string | null }) {
   return (
     <Card className="glass border-border/50 overflow-hidden">
       <div className="absolute top-0 left-0 right-0 h-1 bg-gradient-to-r from-orange-500 via-white to-green-600 opacity-60" />
@@ -54,6 +54,10 @@ function VoterInfoCard({ voter }: { voter: any }) {
                 <Fingerprint className="w-3.5 h-3.5 flex-shrink-0" />
                 <span>{voter.fingerprint ? 'Fingerprint enrolled' : 'No fingerprint yet'}</span>
               </div>
+              <div className="flex items-center gap-1.5 text-muted-foreground">
+                <Server className="w-3.5 h-3.5 flex-shrink-0" />
+                <span>Booth: <span className="text-foreground font-medium">{boothName || 'Not assigned'}</span></span>
+              </div>
             </div>
           </div>
         </div>
@@ -65,9 +69,11 @@ function VoterInfoCard({ voter }: { voter: any }) {
 function ElectionCard({ election, index, votedElections }: { election: ElectionRecord; index: number; votedElections: Set<string> }) {
   const navigate = useNavigate();
   const [voteCount, setVoteCount] = useState(0);
+  const [candidates, setCandidates] = useState<CandidateRecord[]>([]);
 
   useEffect(() => {
     apiService.getVoteCountByElection(election.id).then(setVoteCount);
+    apiService.getCandidates(election.id).then(setCandidates);
   }, [election.id]);
 
   const cfg = statusConfig[election.status];
@@ -101,6 +107,24 @@ function ElectionCard({ election, index, votedElections }: { election: ElectionR
               <p className="text-lg font-bold text-foreground">{election.constituency.slice(0, 10)}</p>
               <p className="text-[10px] text-muted-foreground uppercase">Constituency</p>
             </div>
+          </div>
+
+          <div className="space-y-1.5 pt-1 border-t border-border/40">
+            <div className="flex items-center gap-1.5 text-[11px] font-medium text-muted-foreground">
+              <Users className="w-3 h-3" />
+              <span>Candidates ({candidates.length})</span>
+            </div>
+            {candidates.length === 0 ? (
+              <p className="text-[11px] text-muted-foreground">No candidates mapped yet</p>
+            ) : (
+              <div className="flex flex-wrap gap-1.5">
+                {candidates.map((cand) => (
+                  <Badge key={cand.id} variant="secondary" className="text-[11px] font-normal">
+                    {cand.partySymbol} {cand.name} ({cand.partyName})
+                  </Badge>
+                ))}
+              </div>
+            )}
           </div>
 
           {election.status === 'active' && !hasVoted && (
@@ -139,6 +163,8 @@ const Dashboard = () => {
   const [blockCount, setBlockCount] = useState(0);
   const [chainValid, setChainValid] = useState(true);
   const [votedElections, setVotedElections] = useState<Set<string>>(new Set());
+  const [mappedElections, setMappedElections] = useState<ElectionRecord[] | null>(null);
+  const [assignedBoothName, setAssignedBoothName] = useState<string | null>(null);
   const navigate = useNavigate();
 
   useEffect(() => {
@@ -157,10 +183,23 @@ const Dashboard = () => {
         setChainValid(false);
       }
 
-      // Check which elections the voter has already voted in
+      // Check voter's booth assignment, mapped elections, and vote history
       if (currentVoter) {
-        const voterVotes = await apiService.getVotesByVoter(currentVoter.id);
+        const [voterVotes, boothAssignment, booths] = await Promise.all([
+          apiService.getVotesByVoter(currentVoter.id),
+          apiService.getVoterBooth(currentVoter.id),
+          apiService.getBooths(),
+        ]);
         setVotedElections(new Set(voterVotes.map(v => v.electionId)));
+        if (boothAssignment?.assigned) {
+          const booth = booths.find(b => b.id === boothAssignment.booth_id);
+          setAssignedBoothName(booth ? `${booth.name} (${booth.id})` : boothAssignment.booth_id);
+          const voterElections = await apiService.getElectionsForVoter(currentVoter);
+          setMappedElections(voterElections);
+        } else {
+          setAssignedBoothName(null);
+          setMappedElections(null);
+        }
       }
 
       setLoading(false);
@@ -168,9 +207,9 @@ const Dashboard = () => {
     load();
   }, [setElections, currentVoter]);
 
-  // Filter elections relevant to the voter
+  // Show booth-mapped elections when assigned; otherwise fall back to constituency/state match
   const relevantElections = currentVoter
-    ? elections.filter(e => e.constituency === currentVoter.constituency || e.state === currentVoter.state)
+    ? mappedElections ?? elections.filter(e => e.constituency === currentVoter.constituency || (currentVoter.state && e.state === currentVoter.state))
     : elections;
 
   return (
@@ -190,7 +229,7 @@ const Dashboard = () => {
       {/* Voter Info Card */}
       {currentVoter && (
         <motion.div initial={{ opacity: 0, y: 20 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: 0.1 }}>
-          <VoterInfoCard voter={currentVoter} />
+          <VoterInfoCard voter={currentVoter} boothName={assignedBoothName} />
         </motion.div>
       )}
 

@@ -22,25 +22,29 @@ export interface BiometricResult {
 export async function fingerprintEnroll(
   voterId: string,
 ): Promise<{ success: boolean; simulated?: boolean; error?: string }> {
-  // Try Flask first (hardware scanner)
-  try {
-    const res = await fetch(`${FLASK_URL}/enroll`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ voter_id: voterId }),
-      signal: AbortSignal.timeout(3000),
-    });
-    const result = await res.json();
-    if (res.ok) return { success: true, simulated: result.status === 'enrolled_simulated' };
-    return { success: false, error: result.error || 'Enrollment failed.' };
-  } catch {
-    // Flask unavailable — do simulated enrollment
+  const scannerAvailable = await isFingerprintServiceAvailable();
+  if (scannerAvailable) {
     try {
-      await voterDB.markFingerprintVerified(voterId);
-      return { success: true, simulated: true };
-    } catch (e) {
-      return { success: true, simulated: true }; // Still succeed locally
+      const res = await fetch(`${FLASK_URL}/enroll`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ voter_id: voterId }),
+        signal: AbortSignal.timeout(3000),
+      });
+      const result = await res.json();
+      if (res.ok) return { success: true, simulated: result.status === 'enrolled_simulated' };
+      return { success: false, error: result.error || 'Enrollment failed.' };
+    } catch {
+      // Fall through to simulated enrollment
     }
+  }
+
+  // Flask unavailable — do simulated enrollment
+  try {
+    await voterDB.markFingerprintVerified(voterId);
+    return { success: true, simulated: true };
+  } catch {
+    return { success: true, simulated: true }; // Still succeed locally
   }
 }
 
@@ -48,29 +52,33 @@ export async function fingerprintEnroll(
 export async function fingerprintVerify(
   voterId: string,
 ): Promise<{ match: boolean; simulated?: boolean; error?: string }> {
-  // Try Flask first (hardware scanner)
-  try {
-    const res = await fetch(`${FLASK_URL}/verify`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ voter_id: voterId }),
-      signal: AbortSignal.timeout(3000),
-    });
-    const result = await res.json();
-    if (res.ok) return { match: result.match, simulated: result.simulated };
-    return { match: false, error: result.error || 'Verification failed.' };
-  } catch {
-    // Flask unavailable — check for SIM: prefix in Supabase or local data
+  const scannerAvailable = await isFingerprintServiceAvailable();
+  if (scannerAvailable) {
     try {
-      const voter = await voterDB.getById(voterId);
-      if (voter?.fingerprint && voter.fingerprint.startsWith('SIM:')) {
-        return { match: true, simulated: true };
-      }
-      // No fingerprint at all — still allow (offline mode bypass)
-      return { match: true, simulated: true };
+      const res = await fetch(`${FLASK_URL}/verify`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ voter_id: voterId }),
+        signal: AbortSignal.timeout(3000),
+      });
+      const result = await res.json();
+      if (res.ok) return { match: result.match, simulated: result.simulated };
+      return { match: false, error: result.error || 'Verification failed.' };
     } catch {
+      // Fall through to simulated verification
+    }
+  }
+
+  // Flask unavailable — check for SIM: prefix in Supabase or local data
+  try {
+    const voter = await voterDB.getById(voterId);
+    if (voter?.fingerprint && voter.fingerprint.startsWith('SIM:')) {
       return { match: true, simulated: true };
     }
+    // No fingerprint at all — still allow (offline mode bypass)
+    return { match: true, simulated: true };
+  } catch {
+    return { match: true, simulated: true };
   }
 }
 

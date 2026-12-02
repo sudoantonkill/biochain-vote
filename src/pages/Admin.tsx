@@ -1,6 +1,6 @@
 import { useState, useEffect } from 'react';
 import { motion } from 'framer-motion';
-import { Users, Plus, Pencil, Trash2, Search, Vote, Vote as VoteIcon, Calendar, MapPin, ArrowLeft, X, Save, Loader2, Fingerprint, Lock, QrCode, Server, UserPlus, UserMinus, CheckCircle2, XCircle, Database } from 'lucide-react';
+import { Users, Plus, Pencil, Trash2, Search, Vote, Vote as VoteIcon, Calendar, MapPin, ArrowLeft, X, Save, Loader2, Fingerprint, Lock, QrCode, Server, UserPlus, UserMinus, CheckCircle2, XCircle, Database, FileSpreadsheet } from 'lucide-react';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -14,6 +14,7 @@ import { apiService } from '@/services/apiService';
 import { fingerprintEnroll, isFingerprintServiceAvailable } from '@/services/biometricService';
 import { useNavigate } from 'react-router-dom';
 import { generateQRDataURL } from '@/utils/qrGenerator';
+import { CsvImportManager } from '@/components/admin/CsvImportManager';
 import type { Voter, ElectionRecord, CandidateRecord } from '@/services/dbService';
 
 // All operations are offline-first using IndexedDB — no Flask backend needed
@@ -104,6 +105,9 @@ export default function AdminPage() {
           <TabsTrigger value="localdb">
             <Database className="w-4 h-4 mr-1" /> Local DB
           </TabsTrigger>
+          <TabsTrigger value="csv">
+            <FileSpreadsheet className="w-4 h-4 mr-1" /> CSV Import
+          </TabsTrigger>
         </TabsList>
 
         <TabsContent value="voters">
@@ -120,6 +124,9 @@ export default function AdminPage() {
         </TabsContent>
         <TabsContent value="localdb">
           <LocalDBViewer />
+        </TabsContent>
+        <TabsContent value="csv">
+          <CsvImportManager />
         </TabsContent>
       </Tabs>
     </div>
@@ -138,10 +145,18 @@ function VoterManager() {
   const [registeringFor, setRegisteringFor] = useState<string | null>(null);
   const [enrollStatus, setEnrollStatus] = useState<{ id: string; msg: string; ok: boolean } | null>(null);
   const [qrVoter, setQrVoter] = useState<Voter | null>(null);
+  const [boothDetails, setBoothDetails] = useState<any[]>([]);
+  const [elections, setElections] = useState<ElectionRecord[]>([]);
 
   const load = async () => {
-    const data = await apiService.getVoters();
+    const [data, booths, elecs] = await Promise.all([
+      apiService.getVoters(),
+      apiService.getBoothDetails(),
+      apiService.getElections(),
+    ]);
     setVoters(data);
+    setBoothDetails(booths);
+    setElections(elecs);
     setLoading(false);
   };
 
@@ -205,6 +220,10 @@ function VoterManager() {
       ) : (
         <div className="space-y-2">
           {filtered.map(voter => {
+            const assignedBooth = boothDetails.find(b => b.assigned_voters?.includes(voter.id));
+            const mappedElections = assignedBooth
+              ? elections.filter(e => assignedBooth.assigned_elections?.includes(e.id))
+              : [];
             return (
               <Card key={voter.id} className={`glass border-border/50`}>
                 <CardContent className="p-4 flex items-center justify-between">
@@ -216,6 +235,18 @@ function VoterManager() {
                       <span>Voter ID: {voter.voterIdNumber || 'N/A'}</span>
                       <span>{voter.constituency || 'No constituency'}</span>
                       <span className="text-[10px] flex items-center gap-1">{voter.fingerprint ? <><CheckCircle2 className="w-3 h-3 text-biochain-success" /> Fingerprint enrolled</> : <><XCircle className="w-3 h-3 text-destructive" /> No fingerprint</>}</span>
+                    </div>
+                    <div className="flex flex-wrap gap-1.5 mt-2">
+                      <Badge variant="outline" className="text-[10px] font-normal">
+                        <Server className="w-3 h-3 mr-1" />
+                        {assignedBooth ? `Booth: ${assignedBooth.name}` : 'No booth mapped'}
+                      </Badge>
+                      {mappedElections.map(el => (
+                        <Badge key={el.id} variant="secondary" className="text-[10px] font-normal">
+                          <Calendar className="w-3 h-3 mr-1" />
+                          {el.title}
+                        </Badge>
+                      ))}
                     </div>
                     {hasRegisteredFingerprint(voter) && (
                       <p className="text-[10px] text-biochain-success mt-1">Fingerprint enrolled</p>
@@ -646,15 +677,20 @@ function ElectionDialog({ open, onClose, election, onSaved }: { open: boolean; o
 function CandidateManager() {
   const [candidates, setCandidates] = useState<CandidateRecord[]>([]);
   const [elections, setElections] = useState<ElectionRecord[]>([]);
-  const [selectedElectionId, setSelectedElectionId] = useState<string>('');
+  const [boothDetails, setBoothDetails] = useState<any[]>([]);
+  const [selectedElectionId, setSelectedElectionId] = useState<string>('all');
   const [dialogOpen, setDialogOpen] = useState(false);
   const [editCandidate, setEditCandidate] = useState<CandidateRecord | null>(null);
   const [loading, setLoading] = useState(true);
 
   const load = async () => {
-    const elecs = await apiService.getElections();
+    const [elecs, booths] = await Promise.all([
+      apiService.getElections(),
+      apiService.getBoothDetails(),
+    ]);
     setElections(elecs);
-    if (selectedElectionId) {
+    setBoothDetails(booths);
+    if (selectedElectionId && selectedElectionId !== 'all') {
       const cands = await apiService.getCandidates(selectedElectionId);
       setCandidates(cands);
     } else {
@@ -697,6 +733,7 @@ function CandidateManager() {
         <div className="grid gap-3 md:grid-cols-2">
           {candidates.map(cand => {
             const elec = elections.find(e => e.id === cand.electionId);
+            const mappedBooths = boothDetails.filter(b => b.assigned_elections?.includes(cand.electionId));
             return (
               <Card key={cand.id} className="glass border-border/50">
                 <CardContent className="p-4">
@@ -708,7 +745,20 @@ function CandidateManager() {
                       <p className="font-medium text-foreground">{cand.name}</p>
                       <p className="text-xs text-primary">{cand.partyName}</p>
                       <p className="text-[10px] text-muted-foreground mt-1">{cand.manifesto.slice(0, 60)}...</p>
-                      {elec && <p className="text-[10px] text-muted-foreground">Election: {elec.title}</p>}
+                      <div className="flex flex-wrap gap-1.5 mt-2">
+                        {elec && (
+                          <Badge variant="secondary" className="text-[10px] font-normal">
+                            <Calendar className="w-3 h-3 mr-1" />
+                            {elec.title}
+                          </Badge>
+                        )}
+                        {mappedBooths.map(b => (
+                          <Badge key={b.booth_id} variant="outline" className="text-[10px] font-normal">
+                            <Server className="w-3 h-3 mr-1" />
+                            {b.name}
+                          </Badge>
+                        ))}
+                      </div>
                     </div>
                     <div className="flex gap-1">
                       <Button variant="ghost" size="icon" onClick={() => { setEditCandidate(cand); setDialogOpen(true); }}>

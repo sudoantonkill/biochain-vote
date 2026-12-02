@@ -257,7 +257,7 @@ export const voterDB = {
 
   async getById(id: string): Promise<Voter | undefined> {
     try {
-      const { data } = await supabase.from('voters').select('*').eq('id', id).single();
+      const { data } = await supabase.from('voters').select('*').eq('id', id).maybeSingle();
       return data ? rowToVoter(data) : undefined;
     } catch {
       const demos = getDemoVoters();
@@ -306,7 +306,7 @@ export const voterDB = {
   async hasVoted(voterId: string): Promise<boolean> {
     try {
       const { data } = await supabase
-        .from('voters').select('has_voted').eq('id', voterId).single();
+        .from('voters').select('has_voted').eq('id', voterId).maybeSingle();
       return !!data?.has_voted;
     } catch {
       return false;
@@ -392,7 +392,7 @@ export const voteDB = {
 
   async getById(id: string): Promise<VoteRecord | undefined> {
     try {
-      const { data } = await supabase.from('votes').select('*').eq('id', id).single();
+      const { data } = await supabase.from('votes').select('*').eq('id', id).maybeSingle();
       return data ? rowToVote(data) : undefined;
     } catch {
       return undefined;
@@ -442,7 +442,7 @@ export const electionDB = {
   },
   getById: async (id: string) => {
     try {
-      const { data, error } = await supabase.from('elections').select('*').eq('id', id).single();
+      const { data, error } = await supabase.from('elections').select('*').eq('id', id).maybeSingle();
       if (!error && data) {
         const r = mapElection(data);
         dbPut('elections', r).catch(()=>{});
@@ -474,21 +474,21 @@ export const electionDB = {
     return dbGetByIndex<ElectionRecord>('elections', 'constituency', c);
   },
   save: async (e: ElectionRecord) => {
-    try {
-      await supabase.from('elections').upsert({
-        id: e.id,
-        title: e.title,
-        description: e.description,
-        type: e.type,
-        status: e.status,
-        start_date: e.startDate,
-        end_date: e.endDate,
-        constituency: e.constituency,
-        state: e.state,
-        created_at: e.createdAt,
-      });
-    } catch (err) {
-      console.warn('[electionDB] failed to sync to supabase:', err);
+    const { error } = await supabase.from('elections').upsert({
+      id: e.id,
+      title: e.title,
+      description: e.description,
+      type: e.type,
+      status: e.status,
+      start_date: e.startDate,
+      end_date: e.endDate,
+      constituency: e.constituency,
+      state: e.state,
+      created_at: e.createdAt,
+    });
+    if (error) {
+      console.error('Supabase election upsert error:', error);
+      throw new Error(`Supabase: ${error.message}`);
     }
     return dbPut('elections', e);
   },
@@ -535,7 +535,7 @@ export const candidateDB = {
   },
   getById: async (id: string) => {
     try {
-      const { data, error } = await supabase.from('candidates').select('*').eq('id', id).single();
+      const { data, error } = await supabase.from('candidates').select('*').eq('id', id).maybeSingle();
       if (!error && data) return mapCandidate(data);
     } catch {}
     return dbGet<CandidateRecord>('candidates', id);
@@ -552,19 +552,21 @@ export const candidateDB = {
     return dbGetByIndex<CandidateRecord>('candidates', 'electionId', electionId);
   },
   save: async (c: CandidateRecord) => {
-    try {
-      await supabase.from('candidates').upsert({
-        id: c.id,
-        election_id: c.electionId,
-        name: c.name,
-        party_name: c.partyName,
-        party_symbol: c.partySymbol,
-        age: c.age,
-        qualification: c.qualification,
-        manifesto: c.manifesto,
-        photo_url: c.photoUrl,
-      });
-    } catch (err) {}
+    const { error } = await supabase.from('candidates').upsert({
+      id: c.id,
+      election_id: c.electionId,
+      name: c.name,
+      party_name: c.partyName,
+      party_symbol: c.partySymbol,
+      age: c.age,
+      qualification: c.qualification,
+      manifesto: c.manifesto,
+      photo_url: c.photoUrl,
+    });
+    if (error) {
+      console.error('Supabase candidate upsert error:', error);
+      throw new Error(`Supabase: ${error.message}`);
+    }
     return dbPut('candidates', c);
   },
   delete: async (id: string) => {
@@ -623,7 +625,7 @@ export const blockDB = {
   },
   getByIndex: async (i: number) => {
     try {
-      const { data, error } = await supabase.from('blocks').select('*').eq('index', i).single();
+      const { data, error } = await supabase.from('blocks').select('*').eq('index', i).maybeSingle();
       if (!error && data) return {
         index: data.index, timestamp: data.timestamp, data: data.data,
         previousHash: data.previous_hash, hash: data.hash, nonce: data.nonce
@@ -679,13 +681,17 @@ export const boothDB = {
   },
   getById: async (id: string) => {
     try {
-      const { data, error } = await supabase.from('booths').select('*').eq('id', id).single();
+      const { data, error } = await supabase.from('booths').select('*').eq('id', id).maybeSingle();
       if (!error && data) return data as BoothRecord;
     } catch {}
     return dbGet<BoothRecord>('booths', id);
   },
   save: async (b: BoothRecord) => {
-    try { await supabase.from('booths').upsert(b); } catch {}
+    const { error } = await supabase.from('booths').upsert(b);
+    if (error) {
+      console.error('Supabase booth upsert error:', error);
+      throw new Error(`Supabase: ${error.message}`);
+    }
     return dbPut('booths', b);
   },
   delete: async (id: string) => {
@@ -717,7 +723,7 @@ export const boothVoterDB = {
   },
   getByVoter: async (voterId: string) => {
     try {
-      const { data, error } = await supabase.from('booth_voters').select('*').eq('voter_id', voterId).single();
+      const { data, error } = await supabase.from('booth_voters').select('*').eq('voter_id', voterId).maybeSingle();
       if (!error && data) {
         const r = { voterId: data.voter_id, boothId: data.booth_id };
         dbPut('boothVoters', r).catch(()=>{});
@@ -738,7 +744,11 @@ export const boothVoterDB = {
     return dbGetByIndex<BoothVoterRecord>('boothVoters', 'boothId', boothId);
   },
   assign: async (voterId: string, boothId: string) => {
-    supabase.from('booth_voters').upsert({ voter_id: voterId, booth_id: boothId }).then(() => {});
+    const { error } = await supabase.from('booth_voters').upsert({ voter_id: voterId, booth_id: boothId });
+    if (error) {
+      console.error('Supabase booth_voters upsert error:', error);
+      throw new Error(`Supabase: ${error.message}`);
+    }
     return dbPut('boothVoters', { voterId, boothId } as BoothVoterRecord);
   },
   unassign: async (voterId: string) => {
@@ -792,7 +802,11 @@ export const boothElectionDB = {
   },
   assign: async (boothId: string, electionId: string) => {
     const id = `${boothId}:${electionId}`;
-    try { await supabase.from('booth_elections').upsert({ id, booth_id: boothId, election_id: electionId }); } catch {}
+    const { error } = await supabase.from('booth_elections').upsert({ id, booth_id: boothId, election_id: electionId });
+    if (error) {
+      console.error('Supabase booth_elections upsert error:', error);
+      throw new Error(`Supabase: ${error.message}`);
+    }
     return dbPut('boothElections', { id, boothId, electionId } as BoothElectionRecord);
   },
   unassign: async (boothId: string, electionId: string) => {

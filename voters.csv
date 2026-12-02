@@ -1,0 +1,3 @@
+id,name,voterIdNumber,constituency,boothId,electionIds,gender,district,state,dateOfBirth,aadhaarNumber,hasVoted
+,Rohan Verma,VOT10001,New Delhi,booth-demo-1,elec-demo-1,male,Central Delhi,Delhi,1992-04-12,,false
+,Priya Patel,VOT10002,New Delhi,booth-demo-1,elec-demo-1,female,Central Delhi,Delhi,1995-08-23,,false

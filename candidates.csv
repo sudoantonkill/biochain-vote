@@ -1,0 +1,3 @@
+id,electionId,boothIds,name,partyName,partySymbol,age,qualification,manifesto,photoUrl
+cand-demo-1,elec-demo-1,booth-demo-1,Aarav Sharma,Progressive Alliance,🌅,45,M.A. Political Science,Focus on digital governance and transparent public works,
+cand-demo-2,elec-demo-1,booth-demo-1,Meera Nair,Citizens Front,🌿,39,LL.B.,Strengthening local infrastructure and healthcare access,

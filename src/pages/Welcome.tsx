@@ -5,7 +5,7 @@ import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { useNavigate } from 'react-router-dom';
 import { useAppStore } from '@/store/useAppStore';
-import { fingerprintVerify } from '@/services/biometricService';
+import { fingerprintVerify, isFingerprintServiceAvailable } from '@/services/biometricService';
 import { apiService } from '@/services/apiService';
 
 type Screen = 'welcome' | 'voter-select' | 'touchid-verify' | 'admin-pin';
@@ -32,13 +32,9 @@ const Welcome = () => {
           await apiService.initialize();
           setDbInitialized(true);
         }
-        // Check if the physical Nitgen fingerprint service is running
-        try {
-          const res = await fetch('http://127.0.0.1:5000/status', { signal: AbortSignal.timeout(2000) });
-          setTouchIdAvailable(res.ok);
-        } catch {
-          setTouchIdAvailable(false);
-        }
+        // Check if the physical Nitgen fingerprint service is available
+        const scannerAvailable = await isFingerprintServiceAvailable();
+        setTouchIdAvailable(scannerAvailable);
       } catch (err) {
         console.warn('[Welcome] Init error (non-fatal):', err);
       } finally {
