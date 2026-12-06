@@ -1,4 +1,4 @@
-import { useState, useEffect, useMemo } from 'react';
+import { useState, useEffect, useMemo, useCallback } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { motion } from 'framer-motion';
 import { ShieldCheck, BarChart3, Loader2, CheckCircle2, AlertCircle, Database, Info, Network, Hash, CloudUpload, Trophy, TrendingUp, Users, Landmark, Medal, Activity, ChevronRight, CircleCheckBig, Sparkles, LockKeyhole } from 'lucide-react';
@@ -143,29 +143,36 @@ export default function AuditPage() {
   };
 
   // Prepare chart data
-  const pieData = analytics?.results?.map((r: any, i: number) => ({
+  // Keep chart data referentially stable while a user hovers the pie. Without
+  // this, every focus update recreates each Recharts series and makes the
+  // tooltip on the other charts feel delayed or restart its animation.
+  const pieData = useMemo(() => analytics?.results?.map((r: any, i: number) => ({
     candidateId: r.candidateId,
     name: r.candidateName || r.candidateId,
     value: r.voteCount,
     party: r.partyName || 'Unknown',
     fill: getPartyColor(r.partyName, i),
-  })) || [];
+  })) || [], [analytics?.results]);
 
-  const barData = analytics?.results?.map((r: any, i: number) => ({
+  const barData = useMemo(() => analytics?.results?.map((r: any, i: number) => ({
     candidateId: r.candidateId,
     name: (r.candidateName || r.candidateId).split(' ').slice(-1)[0], // Surname
     fullName: r.candidateName || r.candidateId,
     votes: r.voteCount,
     party: r.partyName || 'Unknown',
     fill: getPartyColor(r.partyName, i),
-  })) || [];
+  })) || [], [analytics?.results]);
 
-  const boothData = analytics?.boothBreakdown?.map((booth: any, index: number) => ({
+  const boothData = useMemo(() => analytics?.boothBreakdown?.map((booth: any, index: number) => ({
     name: booth.boothName || booth.boothId,
     fullName: booth.boothName || booth.boothId,
     votes: booth.voteCount,
     fill: CHART_COLORS[index % CHART_COLORS.length],
-  })) || [];
+  })) || [], [analytics?.boothBreakdown]);
+
+  const focusCandidate = useCallback((candidateId: string) => {
+    setFocusedCandidateId(current => current === candidateId ? current : candidateId);
+  }, []);
 
   const dashboard = useMemo(() => {
     if (!analytics) return null;
@@ -460,8 +467,8 @@ export default function AuditPage() {
                         paddingAngle={5}
                         label={({ name, percent }: any) => `${name?.split(' ').slice(-1)[0]} ${(percent * 100).toFixed(0)}%`}
                         labelLine={false}
-                        onMouseEnter={(_: any, index: number) => setFocusedCandidateId(pieData[index].candidateId)}
-                        onClick={(_: any, index: number) => setFocusedCandidateId(pieData[index].candidateId)}
+                        onMouseEnter={(_: any, index: number) => focusCandidate(pieData[index].candidateId)}
+                        onClick={(_: any, index: number) => focusCandidate(pieData[index].candidateId)}
                       >
                         {pieData.map((entry: any, index: number) => (
                           <Cell
@@ -476,7 +483,7 @@ export default function AuditPage() {
                         <Label value="SELECTED SHARE" position="center" dy={24} className="fill-slate-300 text-[9px] font-bold" />
                       </Pie>
                       <RechartsTooltip
-                        content={<ResultTooltip />}
+                        content={ResultTooltip}
                         isAnimationActive={false}
                         animationDuration={0}
                         trigger="item"
@@ -507,7 +514,7 @@ export default function AuditPage() {
               <CardContent className="relative h-[360px] pt-4">
                 {analytics.totalVotes > 0 ? (
                   <ResponsiveContainer width="100%" height="100%">
-                    <BarChart layout="vertical" data={barData} margin={{ top: 12, right: 28, left: 14, bottom: 10 }} barCategoryGap="24%" onClick={(state: any) => state?.activePayload?.[0]?.payload && setFocusedCandidateId(state.activePayload[0].payload.candidateId)}>
+                    <BarChart layout="vertical" data={barData} margin={{ top: 12, right: 28, left: 14, bottom: 10 }} barCategoryGap="24%" onClick={(state: any) => state?.activePayload?.[0]?.payload && focusCandidate(state.activePayload[0].payload.candidateId)}>
                       <defs>
                         {barData.map((entry: any, index: number) => (
                           <linearGradient key={entry.candidateId} id={`signal-gradient-${index}`} x1="0" y1="0" x2="1" y2="0">
@@ -518,8 +525,8 @@ export default function AuditPage() {
                       <CartesianGrid horizontal={false} stroke="rgba(148,163,184,0.20)" />
                       <XAxis type="number" tick={{ fontSize: 11, fill: '#CBD5E1' }} axisLine={false} tickLine={false} allowDecimals={false} />
                       <YAxis type="category" dataKey="name" width={72} tick={{ fontSize: 12, fill: '#E2E8F0', fontWeight: 600 }} axisLine={false} tickLine={false} />
-                      <RechartsTooltip content={<ResultTooltip />} isAnimationActive={false} animationDuration={0} shared cursor={{ fill: 'rgba(255,255,255,0.05)' }} />
-                      <Bar dataKey="votes" radius={[0, 9, 9, 0]} animationDuration={1200} label={{ position: 'right', fill: '#F8FAFC', fontSize: 12, fontWeight: 700 }}>
+                      <RechartsTooltip content={ResultTooltip} isAnimationActive={false} animationDuration={0} shared cursor={{ fill: 'rgba(255,255,255,0.05)' }} />
+                      <Bar dataKey="votes" radius={[0, 9, 9, 0]} isAnimationActive={false} label={{ position: 'right', fill: '#F8FAFC', fontSize: 12, fontWeight: 700 }}>
                         {barData.map((entry: any, index: number) => (
                           <Cell key={`bar-${index}`} fill={`url(#signal-gradient-${index})`} opacity={focusedCandidate && entry.candidateId !== focusedCandidate.candidateId ? 0.38 : 1} />
                         ))}
@@ -555,8 +562,8 @@ export default function AuditPage() {
                       <XAxis dataKey="time" tick={{ fontSize: 10, fill: '#CBD5E1' }} tickLine={false} axisLine={false} tickFormatter={(val) => val.split(' ')[1] || val} minTickGap={32} />
                       <YAxis tick={{ fontSize: 10, fill: '#CBD5E1' }} tickLine={false} axisLine={false} allowDecimals={false} width={46} />
                       <ReferenceLine y={analytics.totalVotes} stroke="#A7F3D0" strokeDasharray="4 4" label={{ value: 'FINAL COUNT', position: 'insideTopRight', fill: '#A7F3D0', fontSize: 9 }} />
-                      <RechartsTooltip content={<ResultTooltip />} isAnimationActive={false} animationDuration={0} shared cursor={{ stroke: '#A7F3D0', strokeWidth: 1 }} />
-                      <Area type="monotone" dataKey="cumulativeVotes" stroke="#6EE7B7" strokeWidth={3} fillOpacity={1} fill="url(#telemetry-gradient)" activeDot={{ r: 6, fill: '#ECFDF5', stroke: '#10B981', strokeWidth: 3 }} animationDuration={700} />
+                      <RechartsTooltip content={ResultTooltip} isAnimationActive={false} animationDuration={0} shared cursor={{ stroke: '#A7F3D0', strokeWidth: 1 }} />
+                      <Area type="monotone" dataKey="cumulativeVotes" stroke="#6EE7B7" strokeWidth={3} fillOpacity={1} fill="url(#telemetry-gradient)" activeDot={{ r: 6, fill: '#ECFDF5', stroke: '#10B981', strokeWidth: 3 }} isAnimationActive={false} />
                     </AreaChart>
                   </ResponsiveContainer>
                 ) : (
@@ -582,8 +589,8 @@ export default function AuditPage() {
                       <CartesianGrid vertical={false} stroke="rgba(148,163,184,0.20)" />
                       <XAxis dataKey="time" tick={{ fontSize: 10, fill: '#CBD5E1' }} tickLine={false} axisLine={false} tickFormatter={(value) => value.split(' ')[1] || value} minTickGap={32} />
                       <YAxis tick={{ fontSize: 10, fill: '#CBD5E1' }} tickLine={false} axisLine={false} allowDecimals={false} width={46} />
-                      <RechartsTooltip content={<ResultTooltip />} isAnimationActive={false} animationDuration={0} shared cursor={{ fill: 'rgba(217,70,239,0.10)' }} />
-                      <Bar dataKey="votes" fill="url(#velocity-gradient)" radius={[7, 7, 0, 0]} animationDuration={700} />
+                      <RechartsTooltip content={ResultTooltip} isAnimationActive={false} animationDuration={0} shared cursor={{ fill: 'rgba(217,70,239,0.10)' }} />
+                      <Bar dataKey="votes" fill="url(#velocity-gradient)" radius={[7, 7, 0, 0]} isAnimationActive={false} />
                     </BarChart>
                   </ResponsiveContainer>
                 ) : <div className="flex h-full items-center justify-center text-sm text-slate-300">No ballot events yet</div>}
@@ -605,8 +612,8 @@ export default function AuditPage() {
                       <CartesianGrid horizontal={false} stroke="rgba(148,163,184,0.20)" />
                       <XAxis type="number" tick={{ fontSize: 10, fill: '#CBD5E1' }} tickLine={false} axisLine={false} allowDecimals={false} />
                       <YAxis type="category" dataKey="name" width={88} tick={{ fontSize: 11, fill: '#E2E8F0' }} tickLine={false} axisLine={false} />
-                      <RechartsTooltip content={<ResultTooltip />} isAnimationActive={false} animationDuration={0} shared cursor={{ fill: 'rgba(251,146,60,0.08)' }} />
-                      <Bar dataKey="votes" radius={[0, 8, 8, 0]} label={{ position: 'right', fill: '#F8FAFC', fontSize: 12, fontWeight: 700 }} animationDuration={700}>{boothData.map((booth: any, index: number) => <Cell key={booth.name} fill={`url(#booth-gradient-${index})`} />)}</Bar>
+                      <RechartsTooltip content={ResultTooltip} isAnimationActive={false} animationDuration={0} shared cursor={{ fill: 'rgba(251,146,60,0.08)' }} />
+                      <Bar dataKey="votes" radius={[0, 8, 8, 0]} label={{ position: 'right', fill: '#F8FAFC', fontSize: 12, fontWeight: 700 }} isAnimationActive={false}>{boothData.map((booth: any, index: number) => <Cell key={booth.name} fill={`url(#booth-gradient-${index})`} />)}</Bar>
                     </BarChart>
                   </ResponsiveContainer>
                 ) : <div className="flex h-full items-center justify-center text-sm text-slate-300">No booth allocation data</div>}
@@ -625,7 +632,7 @@ export default function AuditPage() {
                   <RadialBarChart cx="50%" cy="48%" innerRadius="66%" outerRadius="91%" barSize={18} data={[{ name: 'SHA-256 chain integrity', value: dashboard?.integrityScore ?? 0, fill: '#22D3EE' }]} startAngle={210} endAngle={-30}>
                     <PolarAngleAxis type="number" domain={[0, 100]} tick={false} />
                     <RadialBar background={{ fill: 'rgba(148,163,184,0.16)' }} dataKey="value" cornerRadius={12} />
-                    <RechartsTooltip content={<ResultTooltip />} isAnimationActive={false} animationDuration={0} trigger="item" />
+                    <RechartsTooltip content={ResultTooltip} isAnimationActive={false} animationDuration={0} trigger="item" />
                     <Label value={`${dashboard?.integrityScore ?? 0}%`} position="center" className="fill-white font-display text-4xl font-bold" />
                     <Label value="CHAIN VALID" position="center" dy={28} className="fill-cyan-200 text-[10px] font-bold" />
                   </RadialBarChart>
