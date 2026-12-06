@@ -1,7 +1,7 @@
 import { useState, useEffect, useMemo, useCallback } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { motion } from 'framer-motion';
-import { ShieldCheck, BarChart3, Loader2, CheckCircle2, AlertCircle, Database, Info, Network, Hash, CloudUpload, Trophy, TrendingUp, Users, Landmark, Medal, Activity, ChevronRight, CircleCheckBig, Sparkles, LockKeyhole } from 'lucide-react';
+import { ShieldCheck, BarChart3, Loader2, CheckCircle2, AlertCircle, Database, Info, Network, Hash, CloudUpload, Trophy, TrendingUp, Users, Landmark, Medal, Activity, ChevronRight, CircleCheckBig, Sparkles, LockKeyhole, Maximize2, Minimize2 } from 'lucide-react';
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
@@ -54,6 +54,7 @@ export default function AuditPage() {
   const [analytics, setAnalytics] = useState<any>(null);
   const [error, setError] = useState('');
   const [focusedCandidateId, setFocusedCandidateId] = useState<string | null>(null);
+  const [expandedChart, setExpandedChart] = useState<string | null>(null);
 
   useEffect(() => {
     const loadData = async () => {
@@ -173,6 +174,33 @@ export default function AuditPage() {
   const focusCandidate = useCallback((candidateId: string) => {
     setFocusedCandidateId(current => current === candidateId ? current : candidateId);
   }, []);
+
+  const isExpanded = useCallback((chart: string) => expandedChart === chart, [expandedChart]);
+  const chartCardClass = useCallback((chart: string, base: string) => (
+    `${base} ${isExpanded(chart)
+      ? 'fixed inset-4 z-[60] h-[calc(100vh-2rem)] w-[calc(100vw-2rem)] max-w-none cursor-default overflow-auto shadow-2xl'
+      : 'cursor-zoom-in transition-transform duration-200 hover:-translate-y-0.5'}`
+  ), [isExpanded]);
+  const chartHeight = useCallback((chart: string) => (
+    isExpanded(chart) ? 'h-[calc(100vh-10rem)] min-h-[540px]' : 'h-[360px]'
+  ), [isExpanded]);
+  const ChartExpandControl = ({ chart }: { chart: string }) => {
+    const expanded = isExpanded(chart);
+    return (
+      <Button
+        type="button"
+        variant="outline"
+        size="sm"
+        className="absolute right-4 top-4 z-20 border-white/20 bg-slate-950/60 text-slate-100 hover:bg-slate-800"
+        onClick={(event) => {
+          event.stopPropagation();
+          setExpandedChart(expanded ? null : chart);
+        }}
+      >
+        {expanded ? <><Minimize2 className="h-3.5 w-3.5" /> Minimize</> : <><Maximize2 className="h-3.5 w-3.5" /> Expand</>}
+      </Button>
+    );
+  };
 
   const dashboard = useMemo(() => {
     if (!analytics) return null;
@@ -431,9 +459,11 @@ export default function AuditPage() {
             </Card>
           </div>
 
+          {expandedChart && <button type="button" aria-label="Minimize chart" className="fixed inset-0 z-50 cursor-default bg-slate-950/70 backdrop-blur-sm" onClick={() => setExpandedChart(null)} />}
           <div className="grid gap-6 lg:grid-cols-2 xl:grid-cols-3">
             {/* Interactive vote-share orbit */}
-            <Card className="result-chart-surface relative overflow-hidden border-sky-400/20">
+            <Card onClick={() => setExpandedChart('orbit')} className={chartCardClass('orbit', 'result-chart-surface relative overflow-hidden border-sky-400/20')}>
+              <ChartExpandControl chart="orbit" />
               <div className="chart-star-field" />
               <CardHeader className="relative pb-0">
                 <div className="flex items-start justify-between gap-3">
@@ -444,7 +474,7 @@ export default function AuditPage() {
                   <Badge className="border-sky-300/30 bg-sky-400/10 text-sky-200">LIVE LEDGER</Badge>
                 </div>
               </CardHeader>
-              <CardContent className="relative h-[360px] pt-2">
+              <CardContent className={`relative ${chartHeight('orbit')} pt-2`}>
                 {analytics.totalVotes > 0 ? (
                   <ResponsiveContainer width="100%" height="100%">
                     <PieChart>
@@ -503,7 +533,8 @@ export default function AuditPage() {
             </Card>
 
             {/* Ranked, selectable candidate signal */}
-            <Card className="result-chart-surface relative overflow-hidden border-violet-400/20">
+            <Card onClick={() => setExpandedChart('candidates')} className={chartCardClass('candidates', 'result-chart-surface relative overflow-hidden border-violet-400/20')}>
+              <ChartExpandControl chart="candidates" />
               <div className="chart-scan-line" />
               <CardHeader className="relative pb-0">
                 <div className="flex items-start justify-between gap-3">
@@ -511,7 +542,7 @@ export default function AuditPage() {
                   <span className="font-mono text-xs text-violet-200">RANKED / {analytics.results.length}</span>
                 </div>
               </CardHeader>
-              <CardContent className="relative h-[360px] pt-4">
+              <CardContent className={`relative ${chartHeight('candidates')} pt-4`}>
                 {analytics.totalVotes > 0 ? (
                   <ResponsiveContainer width="100%" height="100%">
                     <BarChart layout="vertical" data={barData} margin={{ top: 12, right: 28, left: 14, bottom: 10 }} barCategoryGap="24%" onClick={(state: any) => state?.activePayload?.[0]?.payload && focusCandidate(state.activePayload[0].payload.candidateId)}>
@@ -542,12 +573,13 @@ export default function AuditPage() {
             </Card>
 
             {/* Cumulative vote telemetry */}
-            <Card className="result-chart-surface relative overflow-hidden border-emerald-400/20">
+            <Card onClick={() => setExpandedChart('cumulative')} className={chartCardClass('cumulative', 'result-chart-surface relative overflow-hidden border-emerald-400/20')}>
+              <ChartExpandControl chart="cumulative" />
               <CardHeader className="relative pb-0">
                 <CardTitle className="text-lg flex items-center gap-2 text-white"><TrendingUp className="w-4 h-4 text-emerald-300" /> Cumulative Ballot Flow</CardTitle>
                 <CardDescription className="text-slate-300">Running total of verified ballots — each point adds the votes from that time window.</CardDescription>
               </CardHeader>
-              <CardContent className="relative h-[360px] pt-4">
+              <CardContent className={`relative ${chartHeight('cumulative')} pt-4`}>
                 {analytics.timeSeries && analytics.timeSeries.length > 0 ? (
                   <ResponsiveContainer width="100%" height="100%">
                     <AreaChart data={dashboard?.cumulativeTrend || []} margin={{ top: 18, right: 16, left: 4, bottom: 8 }}>
@@ -576,12 +608,13 @@ export default function AuditPage() {
             </Card>
 
             {/* Raw voting intensity: per-bucket events, distinct from cumulative telemetry. */}
-            <Card className="result-chart-surface relative overflow-hidden border-fuchsia-400/20">
+            <Card onClick={() => setExpandedChart('velocity')} className={chartCardClass('velocity', 'result-chart-surface relative overflow-hidden border-fuchsia-400/20')}>
+              <ChartExpandControl chart="velocity" />
               <CardHeader className="relative pb-0">
                 <CardTitle className="text-lg text-white">Ballot Velocity</CardTitle>
                 <CardDescription className="text-slate-300">Verified votes captured in each time window</CardDescription>
               </CardHeader>
-              <CardContent className="relative h-[360px] pt-4">
+              <CardContent className={`relative ${chartHeight('velocity')} pt-4`}>
                 {analytics.timeSeries?.length ? (
                   <ResponsiveContainer width="100%" height="100%">
                     <BarChart data={analytics.timeSeries} margin={{ top: 16, right: 16, left: 4, bottom: 10 }} barCategoryGap="32%">
@@ -599,12 +632,13 @@ export default function AuditPage() {
             </Card>
 
             {/* Booth-level comparison */}
-            <Card className="result-chart-surface relative overflow-hidden border-orange-300/20">
+            <Card onClick={() => setExpandedChart('booths')} className={chartCardClass('booths', 'result-chart-surface relative overflow-hidden border-orange-300/20')}>
+              <ChartExpandControl chart="booths" />
               <CardHeader className="relative pb-0">
                 <CardTitle className="text-lg text-white">Booth Distribution</CardTitle>
                 <CardDescription className="text-slate-300">Verified ballots by enrolled polling booth</CardDescription>
               </CardHeader>
-              <CardContent className="relative h-[360px] pt-4">
+              <CardContent className={`relative ${chartHeight('booths')} pt-4`}>
                 {boothData.length ? (
                   <ResponsiveContainer width="100%" height="100%">
                     <BarChart layout="vertical" data={boothData} margin={{ top: 14, right: 24, left: 16, bottom: 10 }} barCategoryGap="26%">
@@ -622,12 +656,13 @@ export default function AuditPage() {
             </Card>
 
             {/* Independent cryptographic integrity view. */}
-            <Card className="result-chart-surface relative overflow-hidden border-cyan-300/20">
+            <Card onClick={() => setExpandedChart('integrity')} className={chartCardClass('integrity', 'result-chart-surface relative overflow-hidden border-cyan-300/20')}>
+              <ChartExpandControl chart="integrity" />
               <CardHeader className="relative pb-0">
                 <CardTitle className="text-lg text-white">Proof Integrity Core</CardTitle>
                 <CardDescription className="text-slate-300">SHA-256 chain and Merkle commitment status</CardDescription>
               </CardHeader>
-              <CardContent className="relative h-[360px] pt-1">
+              <CardContent className={`relative ${chartHeight('integrity')} pt-1`}>
                 <ResponsiveContainer width="100%" height="100%">
                   <RadialBarChart cx="50%" cy="48%" innerRadius="66%" outerRadius="91%" barSize={18} data={[{ name: 'SHA-256 chain integrity', value: dashboard?.integrityScore ?? 0, fill: '#22D3EE' }]} startAngle={210} endAngle={-30}>
                     <PolarAngleAxis type="number" domain={[0, 100]} tick={false} />

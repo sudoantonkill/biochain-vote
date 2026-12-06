@@ -477,30 +477,48 @@ export const apiService = {
 
   /** Get booth details with assigned voters, elections, and vote stats */
   async getBoothDetails(): Promise<any[]> {
-    const booths = await boothDB.getAll();
-    const result: any[] = [];
+    // The previous implementation fetched mappings and the full ledger once
+    // per booth. On an admin page with many booths that multiplied remote
+    // requests and made the voter tab appear to hang. Fetch each dataset once
+    // and group it in memory instead.
+    const [booths, voterMappings, electionMappings, allVoteBlocks] = await Promise.all([
+      boothDB.getAll(),
+      boothVoterDB.getAll(),
+      boothElectionDB.getAll(),
+      localBlockchain.getVoteBlocks(),
+    ]);
+    const votersByBooth = new Map<string, string[]>();
+    const electionsByBooth = new Map<string, string[]>();
+    const voteCountByBooth = new Map<string, number>();
 
-    for (const booth of booths) {
-      const voters = await boothVoterDB.getByBooth(booth.id);
-      const elections = await boothElectionDB.getByBooth(booth.id);
-      
-      // Count votes for this booth from the blockchain
-      const allVoteBlocks = await localBlockchain.getVoteBlocks();
-      const boothVoteBlocks = allVoteBlocks.filter(b => b.data.payload.boothId === booth.id);
+    voterMappings.forEach(mapping => {
+      const current = votersByBooth.get(mapping.boothId) || [];
+      current.push(mapping.voterId);
+      votersByBooth.set(mapping.boothId, current);
+    });
+    electionMappings.forEach(mapping => {
+      const current = electionsByBooth.get(mapping.boothId) || [];
+      current.push(mapping.electionId);
+      electionsByBooth.set(mapping.boothId, current);
+    });
+    allVoteBlocks.forEach(block => {
+      const boothId = block.data.payload.boothId;
+      voteCountByBooth.set(boothId, (voteCountByBooth.get(boothId) || 0) + 1);
+    });
 
-      result.push({
+    return booths.map(booth => {
+      const voteCount = voteCountByBooth.get(booth.id) || 0;
+      return {
         booth_id: booth.id,
         name: booth.name,
         constituency: booth.constituency,
-        assigned_voters: voters.map(v => v.voterId),
-        assigned_elections: elections.map(e => e.electionId),
-        blocks: boothVoteBlocks.length + 1, // +1 for genesis
-        total_votes: boothVoteBlocks.length,
+        assigned_voters: votersByBooth.get(booth.id) || [],
+        assigned_elections: electionsByBooth.get(booth.id) || [],
+        blocks: voteCount + 1, // +1 for genesis
+        total_votes: voteCount,
         is_valid: true,
-      });
-    }
-
-    return result;
+      };
+    });
   },
 
   // ===== Blockchain Operations =====
