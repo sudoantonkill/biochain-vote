@@ -97,6 +97,7 @@ export default function AuditPage() {
   const [error, setError] = useState('');
   const [focusedCandidateId, setFocusedCandidateId] = useState<string | null>(null);
   const [expandedChart, setExpandedChart] = useState<string | null>(null);
+  const [cumulativeCursor, setCumulativeCursor] = useState<any | null>(null);
 
   useEffect(() => {
     const loadData = async () => {
@@ -217,6 +218,7 @@ export default function AuditPage() {
     () => compactTelemetry(analytics?.timeSeries || []),
     [analytics?.timeSeries],
   );
+  const fullTelemetryData = useMemo(() => analytics?.timeSeries || [], [analytics?.timeSeries]);
 
   const focusCandidate = useCallback((candidateId: string) => {
     setFocusedCandidateId(current => current === candidateId ? current : candidateId);
@@ -272,6 +274,23 @@ export default function AuditPage() {
       integrityScore: analytics.blockchain.chainValid ? 100 : 0,
     };
   }, [analytics, telemetryData]);
+
+  const fullCumulativeTrend = useMemo(() => fullTelemetryData.reduce((series: any[], point: any) => {
+    const previousTotal = series[series.length - 1]?.cumulativeVotes || 0;
+    series.push({ ...point, cumulativeVotes: previousTotal + point.votes });
+    return series;
+  }, []), [fullTelemetryData]);
+  const cumulativeChartData = isExpanded('cumulative')
+    ? fullCumulativeTrend
+    : dashboard?.cumulativeTrend || [];
+  const handleCumulativeMove = useCallback((state: any) => {
+    const point = state?.activePayload?.[0]?.payload || null;
+    setCumulativeCursor(current => (
+      current?.time === point?.time && current?.cumulativeVotes === point?.cumulativeVotes
+        ? current
+        : point
+    ));
+  }, []);
 
   useEffect(() => {
     setFocusedCandidateId(analytics?.winner?.candidateId ?? null);
@@ -629,7 +648,12 @@ export default function AuditPage() {
               <CardContent className={`relative ${chartHeight('cumulative')} pt-4`}>
                 {telemetryData.length > 0 ? (
                   <ResponsiveContainer width="100%" height="100%">
-                    <AreaChart data={dashboard?.cumulativeTrend || []} margin={{ top: 18, right: 16, left: 4, bottom: 8 }}>
+                    <AreaChart
+                      data={cumulativeChartData}
+                      margin={{ top: 18, right: 16, left: 4, bottom: 8 }}
+                      onMouseMove={handleCumulativeMove}
+                      onMouseLeave={() => setCumulativeCursor(null)}
+                    >
                       <defs>
                         <linearGradient id="telemetry-gradient" x1="0" y1="0" x2="0" y2="1">
                           <stop offset="0%" stopColor="#34D399" stopOpacity={0.70} />
@@ -642,12 +666,18 @@ export default function AuditPage() {
                       <YAxis tick={{ fontSize: 10, fill: '#CBD5E1' }} tickLine={false} axisLine={false} allowDecimals={false} width={46} />
                       <ReferenceLine y={analytics.totalVotes} stroke="#A7F3D0" strokeDasharray="4 4" label={{ value: 'FINAL COUNT', position: 'insideTopRight', fill: '#A7F3D0', fontSize: 9 }} />
                       <RechartsTooltip content={ResultTooltip} isAnimationActive={false} animationDuration={0} shared cursor={{ stroke: '#A7F3D0', strokeWidth: 1 }} />
-                      <Area type="linear" dataKey="cumulativeVotes" stroke="#6EE7B7" strokeWidth={3} fillOpacity={1} fill="url(#telemetry-gradient)" activeDot={<CumulativeActiveDot />} isAnimationActive={false} />
+                      <Area type="linear" dataKey="cumulativeVotes" stroke="#6EE7B7" strokeWidth={3} fillOpacity={1} fill="url(#telemetry-gradient)" activeDot={CumulativeActiveDot} isAnimationActive={false} />
                     </AreaChart>
                   </ResponsiveContainer>
                 ) : (
                   <div className="w-full h-full flex items-center justify-center">
                     <p className="text-slate-300 text-sm">No time series data available</p>
+                  </div>
+                )}
+                {cumulativeCursor && (
+                  <div className="pointer-events-none absolute left-6 top-5 rounded-lg border border-emerald-300/25 bg-slate-950/80 px-3 py-2 shadow-lg backdrop-blur-sm">
+                    <p className="text-[10px] font-semibold uppercase tracking-[0.12em] text-emerald-200">{cumulativeCursor.time}</p>
+                    <p className="mt-0.5 text-sm font-bold text-white">{cumulativeCursor.cumulativeVotes} ballots</p>
                   </div>
                 )}
                 <div className="absolute bottom-5 left-5 right-5 flex items-center justify-between gap-3 text-[9px] uppercase tracking-wider text-emerald-200"><span className="shrink-0">First ballot</span><span className="truncate text-right">Final total: {analytics.totalVotes}</span></div>
