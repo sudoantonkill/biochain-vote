@@ -283,14 +283,25 @@ export default function AuditPage() {
   const cumulativeChartData = isExpanded('cumulative')
     ? fullCumulativeTrend
     : dashboard?.cumulativeTrend || [];
-  const handleCumulativeMove = useCallback((state: any) => {
-    const point = state?.activePayload?.[0]?.payload || null;
+  const selectCumulativePoint = useCallback((point: any | null) => {
     setCumulativeCursor(current => (
       current?.time === point?.time && current?.cumulativeVotes === point?.cumulativeVotes
         ? current
         : point
     ));
   }, []);
+  const handleCumulativePointerMove = useCallback((event: any) => {
+    if (!cumulativeChartData.length) return;
+    const bounds = event.currentTarget.getBoundingClientRect();
+    // Account for the Y axis and right chart margin, then map the cursor to
+    // the nearest data point. This works continuously between SVG marks.
+    const plotLeft = 56;
+    const plotRight = 24;
+    const usableWidth = Math.max(1, bounds.width - plotLeft - plotRight);
+    const ratio = Math.min(1, Math.max(0, (event.clientX - bounds.left - plotLeft) / usableWidth));
+    const index = Math.round(ratio * (cumulativeChartData.length - 1));
+    selectCumulativePoint(cumulativeChartData[index]);
+  }, [cumulativeChartData, selectCumulativePoint]);
 
   useEffect(() => {
     setFocusedCandidateId(analytics?.winner?.candidateId ?? null);
@@ -645,14 +656,16 @@ export default function AuditPage() {
                 <CardTitle className="text-lg flex items-center gap-2 text-white"><TrendingUp className="w-4 h-4 text-emerald-300" /> Cumulative Ballot Flow</CardTitle>
                 <CardDescription className="text-slate-300">Running total of verified ballots — each point adds the votes from that time window.</CardDescription>
               </CardHeader>
-              <CardContent className={`relative ${chartHeight('cumulative')} pt-4`}>
+              <CardContent
+                className={`relative ${chartHeight('cumulative')} pt-4`}
+                onMouseMove={handleCumulativePointerMove}
+                onMouseLeave={() => selectCumulativePoint(null)}
+              >
                 {telemetryData.length > 0 ? (
                   <ResponsiveContainer width="100%" height="100%">
                     <AreaChart
                       data={cumulativeChartData}
                       margin={{ top: 18, right: 16, left: 4, bottom: 8 }}
-                      onMouseMove={handleCumulativeMove}
-                      onMouseLeave={() => setCumulativeCursor(null)}
                     >
                       <defs>
                         <linearGradient id="telemetry-gradient" x1="0" y1="0" x2="0" y2="1">
@@ -665,6 +678,7 @@ export default function AuditPage() {
                       <XAxis dataKey="time" tick={{ fontSize: 10, fill: '#CBD5E1' }} tickLine={false} axisLine={false} tickFormatter={(val) => val.split(' ')[1] || val} minTickGap={32} />
                       <YAxis tick={{ fontSize: 10, fill: '#CBD5E1' }} tickLine={false} axisLine={false} allowDecimals={false} width={46} />
                       <ReferenceLine y={analytics.totalVotes} stroke="#A7F3D0" strokeDasharray="4 4" label={{ value: 'FINAL COUNT', position: 'insideTopRight', fill: '#A7F3D0', fontSize: 9 }} />
+                      {cumulativeCursor && <ReferenceLine x={cumulativeCursor.time} stroke="#A7F3D0" strokeDasharray="3 3" strokeOpacity={0.8} />}
                       <RechartsTooltip content={ResultTooltip} isAnimationActive={false} animationDuration={0} shared cursor={{ stroke: '#A7F3D0', strokeWidth: 1 }} />
                       <Area type="linear" dataKey="cumulativeVotes" stroke="#6EE7B7" strokeWidth={3} fillOpacity={1} fill="url(#telemetry-gradient)" activeDot={CumulativeActiveDot} isAnimationActive={false} />
                     </AreaChart>
