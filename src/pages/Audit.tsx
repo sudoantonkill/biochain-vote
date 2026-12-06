@@ -46,6 +46,18 @@ function ResultTooltip({ active, payload, label }: any) {
   );
 }
 
+function CumulativeActiveDot({ cx, cy, payload }: any) {
+  if (!Number.isFinite(cx) || !Number.isFinite(cy) || !payload) return null;
+  return (
+    <g pointerEvents="none">
+      <circle cx={cx} cy={cy} r={6} fill="#ECFDF5" stroke="#10B981" strokeWidth={3} />
+      <text x={cx + 11} y={cy - 11} fill="#D1FAE5" fontSize={12} fontWeight={800}>
+        {payload.cumulativeVotes}
+      </text>
+    </g>
+  );
+}
+
 /**
  * Recharts does hit-testing for every rendered point/bar. Election telemetry
  * can contain one timestamp per ballot, which is visually noisy and makes
@@ -630,7 +642,7 @@ export default function AuditPage() {
                       <YAxis tick={{ fontSize: 10, fill: '#CBD5E1' }} tickLine={false} axisLine={false} allowDecimals={false} width={46} />
                       <ReferenceLine y={analytics.totalVotes} stroke="#A7F3D0" strokeDasharray="4 4" label={{ value: 'FINAL COUNT', position: 'insideTopRight', fill: '#A7F3D0', fontSize: 9 }} />
                       <RechartsTooltip content={ResultTooltip} isAnimationActive={false} animationDuration={0} shared cursor={{ stroke: '#A7F3D0', strokeWidth: 1 }} />
-                      <Area type="linear" dataKey="cumulativeVotes" stroke="#6EE7B7" strokeWidth={3} fillOpacity={1} fill="url(#telemetry-gradient)" activeDot={{ r: 5, fill: '#ECFDF5', stroke: '#10B981', strokeWidth: 2 }} isAnimationActive={false} />
+                      <Area type="linear" dataKey="cumulativeVotes" stroke="#6EE7B7" strokeWidth={3} fillOpacity={1} fill="url(#telemetry-gradient)" activeDot={<CumulativeActiveDot />} isAnimationActive={false} />
                     </AreaChart>
                   </ResponsiveContainer>
                 ) : (
