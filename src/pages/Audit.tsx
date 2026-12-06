@@ -8,7 +8,7 @@ import { Badge } from '@/components/ui/badge';
 import { useAppStore } from '@/store/useAppStore';
 import { apiService } from '@/services/apiService';
 import type { ElectionRecord } from '@/services/dbService';
-import { PieChart, Pie, Cell, ResponsiveContainer, Tooltip as RechartsTooltip, BarChart, Bar, XAxis, YAxis, CartesianGrid, AreaChart, Area, Label, ReferenceLine, RadialBarChart, RadialBar, PolarAngleAxis } from 'recharts';
+import { PieChart, Pie, Cell, ResponsiveContainer, Tooltip as RechartsTooltip, BarChart, Bar, XAxis, YAxis, CartesianGrid, AreaChart, Area, Label, ReferenceLine, ReferenceDot, RadialBarChart, RadialBar, PolarAngleAxis } from 'recharts';
 
 // Party colors for charts
 const PARTY_COLORS: Record<string, string> = {
@@ -98,6 +98,7 @@ export default function AuditPage() {
   const [focusedCandidateId, setFocusedCandidateId] = useState<string | null>(null);
   const [expandedChart, setExpandedChart] = useState<string | null>(null);
   const [cumulativeCursor, setCumulativeCursor] = useState<any | null>(null);
+  const [cumulativeHovering, setCumulativeHovering] = useState(false);
 
   useEffect(() => {
     const loadData = async () => {
@@ -672,14 +673,19 @@ export default function AuditPage() {
                           <stop offset="75%" stopColor="#34D399" stopOpacity={0.08} />
                           <stop offset="100%" stopColor="#34D399" stopOpacity={0} />
                         </linearGradient>
+                        <filter id="telemetry-hover-glow" x="-30%" y="-50%" width="160%" height="200%">
+                          <feGaussianBlur stdDeviation="3" result="softGlow" />
+                          <feMerge><feMergeNode in="softGlow" /><feMergeNode in="SourceGraphic" /></feMerge>
+                        </filter>
                       </defs>
                       <CartesianGrid vertical={false} stroke="rgba(148,163,184,0.20)" />
                       <XAxis dataKey="time" tick={{ fontSize: 10, fill: '#CBD5E1' }} tickLine={false} axisLine={false} tickFormatter={(val) => val.split(' ')[1] || val} minTickGap={32} />
                       <YAxis tick={{ fontSize: 10, fill: '#CBD5E1' }} tickLine={false} axisLine={false} allowDecimals={false} width={46} />
                       <ReferenceLine y={analytics.totalVotes} stroke="#A7F3D0" strokeDasharray="4 4" label={{ value: 'FINAL COUNT', position: 'insideTopRight', fill: '#A7F3D0', fontSize: 9 }} />
-                      {cumulativeCursor && <ReferenceLine x={cumulativeCursor.time} stroke="#A7F3D0" strokeDasharray="3 3" strokeOpacity={0.8} />}
+                      {cumulativeCursor && <ReferenceLine x={cumulativeCursor.time} stroke="#A7F3D0" strokeDasharray="3 3" strokeOpacity={1} strokeWidth={2} />}
+                      {cumulativeCursor && <ReferenceDot x={cumulativeCursor.time} y={cumulativeCursor.cumulativeVotes} r={7} fill="#ECFDF5" stroke="#10B981" strokeWidth={3} isFront />}
                       <RechartsTooltip content={ResultTooltip} isAnimationActive={false} animationDuration={0} shared cursor={{ stroke: '#A7F3D0', strokeWidth: 1 }} />
-                      <Area type="linear" dataKey="cumulativeVotes" stroke="#6EE7B7" strokeWidth={3} fillOpacity={1} fill="url(#telemetry-gradient)" activeDot={CumulativeActiveDot} isAnimationActive={false} />
+                      <Area type="linear" dataKey="cumulativeVotes" stroke={cumulativeHovering ? '#D1FAE5' : '#6EE7B7'} strokeWidth={cumulativeHovering ? 5 : 3} filter={cumulativeHovering ? 'url(#telemetry-hover-glow)' : undefined} fillOpacity={1} fill="url(#telemetry-gradient)" activeDot={CumulativeActiveDot} isAnimationActive={false} />
                     </AreaChart>
                   </ResponsiveContainer>
                 ) : (
@@ -693,8 +699,9 @@ export default function AuditPage() {
                   <div
                     aria-label="Cumulative ballot cursor tracker"
                     className="absolute bottom-14 left-14 right-6 top-10 z-10 cursor-crosshair"
+                    onPointerEnter={() => setCumulativeHovering(true)}
                     onPointerMove={handleCumulativePointerMove}
-                    onPointerLeave={() => selectCumulativePoint(null)}
+                    onPointerLeave={() => { setCumulativeHovering(false); selectCumulativePoint(null); }}
                   />
                 )}
                 {visibleCumulativePoint && (
