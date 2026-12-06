@@ -15,6 +15,7 @@ import { fingerprintEnroll, isFingerprintServiceAvailable } from '@/services/bio
 import { useNavigate } from 'react-router-dom';
 import { buildVerificationUrl } from '@/utils/qrGenerator';
 import { QRCodeImage } from '@/components/QRCodeImage';
+import { CredentialPassQRCode } from '@/components/CredentialPassQRCode';
 import { CsvImportManager } from '@/components/admin/CsvImportManager';
 import type { Voter, ElectionRecord, CandidateRecord } from '@/services/dbService';
 
@@ -306,14 +307,15 @@ function VoterManager() {
           </DialogHeader>
           {qrVoter && (
             <div className="space-y-3">
-              <QRCodeImage
-                value={buildVerificationUrl('/identity', { credential: 'identity', voter: qrVoter.id })}
+              <CredentialPassQRCode
+                voterId={qrVoter.id}
+                passType="identity"
                 size={220}
                 alt="Voter QR"
                 className="mx-auto rounded-lg border border-border"
               />
               <p className="text-[10px] text-muted-foreground font-mono break-all">
-                {buildVerificationUrl('/identity', { credential: 'identity', voter: qrVoter.id })}
+                Opaque scan-only credential pass
               </p>
             </div>
           )}

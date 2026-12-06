@@ -8,6 +8,21 @@ import {
 } from './dbService';
 import { blockchainService } from './blockchainService';
 import { localBlockchain } from './localBlockchain';
+import { supabase } from '@/lib/supabase';
+
+export type CredentialPassType = 'identity' | 'booth-pass';
+export interface CredentialPassDetails {
+  passType: CredentialPassType;
+  voterId: string;
+  name: string;
+  voterIdNumber: string;
+  constituency: string;
+  registeredAt?: string;
+  boothId?: string;
+  boothName?: string;
+  boothConstituency?: string;
+  elections: Array<{ id: string; title: string; status: string }>;
+}
 
 export const apiService = {
   /**
@@ -29,6 +44,23 @@ export const apiService = {
 
   async getVoterById(id: string): Promise<Voter | undefined> {
     return voterDB.getById(id);
+  },
+
+  /** Issue or retrieve an opaque QR bearer-pass token; voter IDs never enter QR URLs. */
+  async issueCredentialPass(voterId: string, passType: CredentialPassType): Promise<string> {
+    const { data, error } = await supabase.rpc('issue_credential_pass', {
+      p_voter_id: voterId,
+      p_pass_type: passType,
+    });
+    if (error || !data) throw new Error(error?.message || 'Unable to issue QR credential pass.');
+    return data as string;
+  },
+
+  /** Resolve a scanned opaque pass token without exposing voter lookups in the URL. */
+  async resolveCredentialPass(token: string): Promise<CredentialPassDetails | null> {
+    const { data, error } = await supabase.rpc('resolve_credential_pass', { p_token: token });
+    if (error) throw new Error(error.message);
+    return data ? data as CredentialPassDetails : null;
   },
 
   async saveVoter(voter: Voter): Promise<void> {

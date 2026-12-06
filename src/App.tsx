@@ -16,6 +16,7 @@ import Audit from "./pages/Audit";
 import Identity from "./pages/Identity";
 import Explorer from "./pages/Explorer";
 import NotFound from "./pages/NotFound";
+import PublicCredential from "./pages/PublicCredential";
 
 const queryClient = new QueryClient();
 
@@ -45,6 +46,7 @@ const App = () => (
       <BrowserRouter future={{ v7_startTransition: true, v7_relativeSplatPath: true }}>
         <Routes>
           <Route path="/" element={<Welcome />} />
+          <Route path="/pass/:passToken" element={<PublicCredential />} />
           <Route path="/dashboard" element={<ProtectedRoute><Dashboard /></ProtectedRoute>} />
           <Route path="/vote" element={<ProtectedRoute><Vote /></ProtectedRoute>} />
           <Route path="/verify" element={<ProtectedRoute><Verify /></ProtectedRoute>} />

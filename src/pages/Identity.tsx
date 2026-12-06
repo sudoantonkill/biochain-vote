@@ -6,9 +6,8 @@ import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
 import { useAppStore } from '@/store/useAppStore';
 import { useNavigate } from 'react-router-dom';
-import { buildVerificationUrl } from '@/utils/qrGenerator';
 import { apiService } from '@/services/apiService';
-import { QRCodeImage } from '@/components/QRCodeImage';
+import { CredentialPassQRCode } from '@/components/CredentialPassQRCode';
 
 /** Generate a deterministic DID from a voter UUID */
 async function generateDID(voterId: string): Promise<string> {
@@ -200,18 +199,6 @@ export default function IdentityPage() {
   }
 
   // ── Voter Identity View ──
-  const identityVerificationUrl = buildVerificationUrl('/identity', {
-    credential: 'identity',
-    voter: currentVoter.id,
-  });
-  const boothPassUrl = assignedBooth?.assigned
-    ? buildVerificationUrl('/vote', {
-      pass: 'booth',
-      voter: currentVoter.id,
-      booth: assignedBooth.booth_id,
-    })
-    : '';
-
   return (
     <div className="p-4 md:p-8 max-w-4xl mx-auto space-y-6">
       <motion.div initial={{ opacity: 0, y: -10 }} animate={{ opacity: 1, y: 0 }}>
@@ -332,13 +319,14 @@ export default function IdentityPage() {
               </CardTitle>
             </CardHeader>
             <CardContent className="text-center space-y-3">
-              <QRCodeImage
-                value={identityVerificationUrl}
+              <CredentialPassQRCode
+                voterId={currentVoter.id}
+                passType="identity"
                 size={160}
                 alt="Identity credential verification QR code"
                 className="mx-auto rounded-xl border border-border bg-white p-2"
               />
-              <p className="text-[10px] text-muted-foreground font-mono break-all line-clamp-2" title={identityVerificationUrl}>{identityVerificationUrl}</p>
+              <p className="text-[10px] text-muted-foreground">Scan to open this voter’s secure identity credential.</p>
               <p className="text-xs text-muted-foreground">
                 Official Digital Identity Verification
               </p>
@@ -358,8 +346,9 @@ export default function IdentityPage() {
             <CardContent className="text-center space-y-3">
               {assignedBooth?.assigned ? (
                 <>
-                  <QRCodeImage
-                    value={boothPassUrl}
+                  <CredentialPassQRCode
+                    voterId={currentVoter.id}
+                    passType="booth-pass"
                     size={160}
                     alt="Booth Voting Pass QR"
                     className="mx-auto rounded-lg border border-border bg-white p-2"
