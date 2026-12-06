@@ -41,6 +41,31 @@ function ResultTooltip({ active, payload, label }: any) {
   );
 }
 
+/**
+ * Recharts does hit-testing for every rendered point/bar. Election telemetry
+ * can contain one timestamp per ballot, which is visually noisy and makes
+ * hover work unnecessarily hard. Keep a compact, representative timeline
+ * while preserving the vote total in each reported time window.
+ */
+function compactTelemetry(points: any[], maximumPoints = 10) {
+  if (points.length <= maximumPoints) return points;
+  const windowSize = Math.ceil(points.length / maximumPoints);
+  const compacted: any[] = [];
+  for (let start = 0; start < points.length; start += windowSize) {
+    const window = points.slice(start, start + windowSize);
+    const first = window[0];
+    const last = window[window.length - 1];
+    compacted.push({
+      ...first,
+      time: first.time,
+      windowEnd: last.time,
+      votes: window.reduce((sum, point) => sum + Number(point.votes || 0), 0),
+      granularity: `${window.length} ballot window${window.length === 1 ? '' : 's'}`,
+    });
+  }
+  return compacted;
+}
+
 export default function AuditPage() {
   const { isAdmin, currentVoter } = useAppStore();
   const [searchParams, setSearchParams] = useSearchParams();
@@ -171,6 +196,11 @@ export default function AuditPage() {
     fill: CHART_COLORS[index % CHART_COLORS.length],
   })) || [], [analytics?.boothBreakdown]);
 
+  const telemetryData = useMemo(
+    () => compactTelemetry(analytics?.timeSeries || []),
+    [analytics?.timeSeries],
+  );
+
   const focusCandidate = useCallback((candidateId: string) => {
     setFocusedCandidateId(current => current === candidateId ? current : candidateId);
   }, []);
@@ -210,7 +240,7 @@ export default function AuditPage() {
       ? `${analytics.margin} vote${analytics.margin === 1 ? '' : 's'} ahead of ${analytics.runnerUp.candidateName}`
       : 'Awaiting a runner-up candidate';
     const largestBooth = [...(analytics.boothBreakdown || [])].sort((a: any, b: any) => b.voteCount - a.voteCount)[0];
-    const cumulativeTrend = (analytics.timeSeries || []).reduce((series: any[], point: any) => {
+    const cumulativeTrend = telemetryData.reduce((series: any[], point: any) => {
       const previousTotal = series[series.length - 1]?.cumulativeVotes || 0;
       series.push({ ...point, cumulativeVotes: previousTotal + point.votes });
       return series;
@@ -224,7 +254,7 @@ export default function AuditPage() {
       candidates: analytics.results?.length || 0,
       integrityScore: analytics.blockchain.chainValid ? 100 : 0,
     };
-  }, [analytics]);
+  }, [analytics, telemetryData]);
 
   useEffect(() => {
     setFocusedCandidateId(analytics?.winner?.candidateId ?? null);
@@ -580,7 +610,7 @@ export default function AuditPage() {
                 <CardDescription className="text-slate-300">Running total of verified ballots — each point adds the votes from that time window.</CardDescription>
               </CardHeader>
               <CardContent className={`relative ${chartHeight('cumulative')} pt-4`}>
-                {analytics.timeSeries && analytics.timeSeries.length > 0 ? (
+                {telemetryData.length > 0 ? (
                   <ResponsiveContainer width="100%" height="100%">
                     <AreaChart data={dashboard?.cumulativeTrend || []} margin={{ top: 18, right: 16, left: 4, bottom: 8 }}>
                       <defs>
@@ -595,7 +625,7 @@ export default function AuditPage() {
                       <YAxis tick={{ fontSize: 10, fill: '#CBD5E1' }} tickLine={false} axisLine={false} allowDecimals={false} width={46} />
                       <ReferenceLine y={analytics.totalVotes} stroke="#A7F3D0" strokeDasharray="4 4" label={{ value: 'FINAL COUNT', position: 'insideTopRight', fill: '#A7F3D0', fontSize: 9 }} />
                       <RechartsTooltip content={ResultTooltip} isAnimationActive={false} animationDuration={0} shared cursor={{ stroke: '#A7F3D0', strokeWidth: 1 }} />
-                      <Area type="monotone" dataKey="cumulativeVotes" stroke="#6EE7B7" strokeWidth={3} fillOpacity={1} fill="url(#telemetry-gradient)" activeDot={{ r: 6, fill: '#ECFDF5', stroke: '#10B981', strokeWidth: 3 }} isAnimationActive={false} />
+                      <Area type="linear" dataKey="cumulativeVotes" stroke="#6EE7B7" strokeWidth={3} fillOpacity={1} fill="url(#telemetry-gradient)" activeDot={{ r: 5, fill: '#ECFDF5', stroke: '#10B981', strokeWidth: 2 }} isAnimationActive={false} />
                     </AreaChart>
                   </ResponsiveContainer>
                 ) : (
@@ -615,9 +645,9 @@ export default function AuditPage() {
                 <CardDescription className="text-slate-300">Verified votes captured in each time window</CardDescription>
               </CardHeader>
               <CardContent className={`relative ${chartHeight('velocity')} pt-4`}>
-                {analytics.timeSeries?.length ? (
+                {telemetryData.length ? (
                   <ResponsiveContainer width="100%" height="100%">
-                    <BarChart data={analytics.timeSeries} margin={{ top: 16, right: 16, left: 4, bottom: 10 }} barCategoryGap="32%">
+                    <BarChart data={telemetryData} margin={{ top: 16, right: 16, left: 4, bottom: 10 }} barCategoryGap="32%">
                       <defs><linearGradient id="velocity-gradient" x1="0" y1="0" x2="0" y2="1"><stop offset="0%" stopColor="#F0ABFC" /><stop offset="100%" stopColor="#A855F7" stopOpacity={0.55} /></linearGradient></defs>
                       <CartesianGrid vertical={false} stroke="rgba(148,163,184,0.20)" />
                       <XAxis dataKey="time" tick={{ fontSize: 10, fill: '#CBD5E1' }} tickLine={false} axisLine={false} tickFormatter={(value) => value.split(' ')[1] || value} minTickGap={32} />

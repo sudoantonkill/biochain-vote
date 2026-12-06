@@ -194,6 +194,7 @@
 /* Immersive result-chart treatment: deliberately dark, high-contrast telemetry
    panels that remain readable when the rest of the application is in light mode. */
 .result-chart-surface {
+  contain: layout paint;
   background:
     radial-gradient(circle at 84% 4%, rgb(56 189 248 / 0.18), transparent 30%),
     radial-gradient(circle at 4% 94%, rgb(139 92 246 / 0.16), transparent 36%),
