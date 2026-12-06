@@ -302,6 +302,7 @@ export default function AuditPage() {
     const index = Math.round(ratio * (cumulativeChartData.length - 1));
     selectCumulativePoint(cumulativeChartData[index]);
   }, [cumulativeChartData, selectCumulativePoint]);
+  const visibleCumulativePoint = cumulativeCursor || cumulativeChartData[0] || null;
 
   useEffect(() => {
     setFocusedCandidateId(analytics?.winner?.candidateId ?? null);
@@ -658,8 +659,6 @@ export default function AuditPage() {
               </CardHeader>
               <CardContent
                 className={`relative ${chartHeight('cumulative')} pt-4`}
-                onMouseMove={handleCumulativePointerMove}
-                onMouseLeave={() => selectCumulativePoint(null)}
               >
                 {telemetryData.length > 0 ? (
                   <ResponsiveContainer width="100%" height="100%">
@@ -688,10 +687,20 @@ export default function AuditPage() {
                     <p className="text-slate-300 text-sm">No time series data available</p>
                   </div>
                 )}
-                {cumulativeCursor && (
-                  <div className="pointer-events-none absolute left-6 top-5 rounded-lg border border-emerald-300/25 bg-slate-950/80 px-3 py-2 shadow-lg backdrop-blur-sm">
-                    <p className="text-[10px] font-semibold uppercase tracking-[0.12em] text-emerald-200">{cumulativeCursor.time}</p>
-                    <p className="mt-0.5 text-sm font-bold text-white">{cumulativeCursor.cumulativeVotes} ballots</p>
+                {/* DOM pointer layer: guarantees cursor tracking even when the
+                    underlying SVG library owns or suppresses mouse events. */}
+                {cumulativeChartData.length > 0 && (
+                  <div
+                    aria-label="Cumulative ballot cursor tracker"
+                    className="absolute bottom-14 left-14 right-6 top-10 z-10 cursor-crosshair"
+                    onPointerMove={handleCumulativePointerMove}
+                    onPointerLeave={() => selectCumulativePoint(null)}
+                  />
+                )}
+                {visibleCumulativePoint && (
+                  <div className="pointer-events-none absolute left-6 top-5 z-20 rounded-lg border border-emerald-300/25 bg-slate-950/90 px-3 py-2 shadow-lg backdrop-blur-sm">
+                    <p className="text-[10px] font-semibold uppercase tracking-[0.12em] text-emerald-200">{visibleCumulativePoint.time}</p>
+                    <p className="mt-0.5 text-sm font-bold text-white">{visibleCumulativePoint.cumulativeVotes} ballots</p>
                   </div>
                 )}
                 <div className="absolute bottom-5 left-5 right-5 flex items-center justify-between gap-3 text-[9px] uppercase tracking-wider text-emerald-200"><span className="shrink-0">First ballot</span><span className="truncate text-right">Final total: {analytics.totalVotes}</span></div>
