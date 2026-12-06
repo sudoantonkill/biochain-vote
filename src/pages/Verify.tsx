@@ -15,6 +15,7 @@ export default function VerifyPage() {
   const [searchQuery, setSearchQuery] = useState('');
   const [isSearching, setIsSearching] = useState(false);
   const [verificationResult, setVerificationResult] = useState<MerkleVerificationResult | null>(null);
+  const [merkleRootMatch, setMerkleRootMatch] = useState<{ root: string; leafCount: number } | null>(null);
   const [error, setError] = useState('');
   const [myVotes, setMyVotes] = useState<VoteRecord[]>([]);
   const [isLoadingVotes, setIsLoadingVotes] = useState(false);
@@ -41,12 +42,24 @@ export default function VerifyPage() {
     setIsSearching(true);
     setError('');
     setVerificationResult(null);
+    setMerkleRootMatch(null);
 
     try {
       // Small simulated network delay to show the animation (since local DB is too fast)
       await new Promise(resolve => setTimeout(resolve, 800));
       
-      const result = await blockchainService.verifyVote(query.trim());
+      const normalizedQuery = query.trim().toLowerCase();
+      const rootData = await blockchainService.getMerkleRoot();
+
+      // A Merkle root authenticates the whole set of leaves; it is not the
+      // hash of any one vote.  Recognize it explicitly so users are guided to
+      // enter a block/transaction hash for an individual-proof lookup.
+      if (normalizedQuery === rootData.merkleRoot.toLowerCase()) {
+        setMerkleRootMatch({ root: rootData.merkleRoot, leafCount: rootData.leafCount });
+        return;
+      }
+
+      const result = await blockchainService.verifyVote(normalizedQuery);
       setVerificationResult(result);
       if (!result.included) {
         setError('Vote not found. This may mean the vote was cast on a different browser/device where IndexedDB is stored, or the local chain has been cleared. Check the "Your Recent Votes" section below to verify directly.');
@@ -98,6 +111,26 @@ export default function VerifyPage() {
               {isSearching ? <Loader2 className="w-5 h-5 animate-spin" /> : 'Verify'}
             </Button>
           </div>
+
+          {merkleRootMatch && !isSearching && (
+            <motion.div
+              initial={{ opacity: 0, y: 20 }}
+              animate={{ opacity: 1, y: 0 }}
+              exit={{ opacity: 0, y: -20 }}
+              className="mt-6 p-5 rounded-xl bg-biochain-success/5 border border-biochain-success/20"
+            >
+              <div className="flex items-start gap-3">
+                <CheckCircle2 className="w-5 h-5 text-biochain-success shrink-0 mt-0.5" />
+                <div>
+                  <p className="font-medium text-biochain-success">Current Merkle Root Confirmed</p>
+                  <p className="text-sm text-muted-foreground mt-1">
+                    This root represents all {merkleRootMatch.leafCount} vote transaction{merkleRootMatch.leafCount === 1 ? '' : 's'} in the local chain. To verify one vote, enter that vote’s block/transaction hash from the receipt, Explorer, or Recent Votes list.
+                  </p>
+                  <p className="font-mono text-xs text-foreground break-all mt-3">{merkleRootMatch.root}</p>
+                </div>
+              </div>
+            </motion.div>
+          )}
 
           <AnimatePresence mode="wait">
             {error && !isSearching && (

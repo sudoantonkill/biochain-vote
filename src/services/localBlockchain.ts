@@ -106,12 +106,17 @@ function getMerkleProof(tree: string[][], leafIndex: number): MerkleProofStep[] 
         const isRight = idx % 2 === 1;
         const siblingIdx = isRight ? idx - 1 : idx + 1;
 
-        if (siblingIdx < currentLevel.length) {
-            proof.push({
-                hash: currentLevel[siblingIdx],
-                position: isRight ? 'left' : 'right',
-            });
-        }
+        // An odd-sized level duplicates its final left node while building the
+        // next level.  The proof must carry that duplicate too; omitting it
+        // makes inclusion verification fail for the final transaction (and at
+        // any later odd-sized level), despite the transaction being present.
+        const siblingHash = siblingIdx < currentLevel.length
+            ? currentLevel[siblingIdx]
+            : currentLevel[idx];
+        proof.push({
+            hash: siblingHash,
+            position: isRight ? 'left' : 'right',
+        });
 
         idx = Math.floor(idx / 2);
     }
@@ -341,6 +346,17 @@ export const localBlockchain = {
         };
     },
 
+    /** Get a Merkle root that commits only to votes in one election. */
+    async getElectionMerkleRoot(electionId: string): Promise<{ merkleRoot: string; leafCount: number }> {
+        const voteBlocks = await this.getVoteBlocksByElection(electionId);
+        const leafHashes: string[] = [];
+        for (const block of voteBlocks) {
+            leafHashes.push(await sha256(JSON.stringify(block.data.payload)));
+        }
+        const tree = await buildMerkleTree(leafHashes);
+        return { merkleRoot: getMerkleRoot(tree), leafCount: leafHashes.length };
+    },
+
     /** Get Merkle proof for a transaction (by voter ID, tx hash, or block hash) */
     async getMerkleProof(searchKey: string): Promise<{
         found: boolean;
@@ -454,16 +470,26 @@ export const localBlockchain = {
         const runnerUp = results[1] || null;
         const margin = winner && runnerUp ? winner.voteCount - runnerUp.voteCount : 0;
 
-        // Time series (bucket by hour)
+        // Time series: use minute buckets for short elections so the dashboard
+        // shows meaningful ballot flow instead of collapsing every vote into one hour.
+        const timestamps = voteBlocks
+            .map(block => new Date(block.data.payload.timestamp || block.timestamp).getTime())
+            .filter(timestamp => Number.isFinite(timestamp));
+        const timeRangeMs = timestamps.length > 1
+            ? Math.max(...timestamps) - Math.min(...timestamps)
+            : 0;
+        const useMinuteBuckets = timeRangeMs <= 12 * 60 * 60 * 1000;
         const timeBuckets: Record<string, number> = {};
         for (const block of voteBlocks) {
             const ts = block.data.payload.timestamp || block.timestamp;
             const dt = new Date(ts);
-            const bucket = `${dt.getFullYear()}-${String(dt.getMonth() + 1).padStart(2, '0')}-${String(dt.getDate()).padStart(2, '0')} ${String(dt.getHours()).padStart(2, '0')}:00`;
+            const bucket = useMinuteBuckets
+                ? `${dt.getFullYear()}-${String(dt.getMonth() + 1).padStart(2, '0')}-${String(dt.getDate()).padStart(2, '0')} ${String(dt.getHours()).padStart(2, '0')}:${String(dt.getMinutes()).padStart(2, '0')}`
+                : `${dt.getFullYear()}-${String(dt.getMonth() + 1).padStart(2, '0')}-${String(dt.getDate()).padStart(2, '0')} ${String(dt.getHours()).padStart(2, '0')}:00`;
             timeBuckets[bucket] = (timeBuckets[bucket] || 0) + 1;
         }
         const timeSeries = Object.entries(timeBuckets)
-            .map(([time, votes]) => ({ time, votes }))
+            .map(([time, votes]) => ({ time, votes, granularity: useMinuteBuckets ? 'minute' : 'hour' }))
             .sort((a, b) => a.time.localeCompare(b.time));
 
         // Booth breakdown

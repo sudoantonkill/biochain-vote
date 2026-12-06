@@ -1,13 +1,14 @@
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useMemo } from 'react';
+import { useSearchParams } from 'react-router-dom';
 import { motion } from 'framer-motion';
-import { ShieldCheck, BarChart3, Loader2, CheckCircle2, AlertCircle, Database, Info, Network, Hash, CloudUpload, Trophy, TrendingUp } from 'lucide-react';
+import { ShieldCheck, BarChart3, Loader2, CheckCircle2, AlertCircle, Database, Info, Network, Hash, CloudUpload, Trophy, TrendingUp, Users, Landmark, Medal, Activity, ChevronRight, CircleCheckBig, Sparkles, LockKeyhole } from 'lucide-react';
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
 import { useAppStore } from '@/store/useAppStore';
 import { apiService } from '@/services/apiService';
 import type { ElectionRecord } from '@/services/dbService';
-import { PieChart, Pie, Cell, ResponsiveContainer, Tooltip as RechartsTooltip, BarChart, Bar, XAxis, YAxis, CartesianGrid, Legend, AreaChart, Area } from 'recharts';
+import { PieChart, Pie, Cell, ResponsiveContainer, Tooltip as RechartsTooltip, BarChart, Bar, XAxis, YAxis, CartesianGrid, AreaChart, Area, Label, ReferenceLine, RadialBarChart, RadialBar, PolarAngleAxis } from 'recharts';
 
 // Party colors for charts
 const PARTY_COLORS: Record<string, string> = {
@@ -25,8 +26,25 @@ function getPartyColor(partyName: string, index: number): string {
   return PARTY_COLORS[partyName] || CHART_COLORS[index % CHART_COLORS.length];
 }
 
+function ResultTooltip({ active, payload, label }: any) {
+  if (!active || !payload?.length) return null;
+  const point = payload[0].payload;
+  const isCumulative = typeof point.cumulativeVotes === 'number';
+  const displayValue = isCumulative ? point.cumulativeVotes : payload[0].value;
+  return (
+    <div className="result-tooltip">
+      <p className="text-[10px] font-semibold uppercase tracking-[0.16em] text-sky-200">{point.fullName || point.name || label || 'Verified data point'}</p>
+      <p className="mt-1 font-display text-lg font-bold text-white">{displayValue} <span className="text-xs font-normal text-slate-300">{isCumulative ? 'ballots accumulated' : 'verified votes'}</span></p>
+      {isCumulative && <p className="mt-1 text-xs text-emerald-200">+{point.votes} ballot{point.votes === 1 ? '' : 's'} in this {point.granularity || 'time'} window</p>}
+      {point.party && <p className="mt-1 text-xs text-slate-300">{point.party}</p>}
+    </div>
+  );
+}
+
 export default function AuditPage() {
-  const { isAdmin } = useAppStore();
+  const { isAdmin, currentVoter } = useAppStore();
+  const [searchParams, setSearchParams] = useSearchParams();
+  const requestedElectionId = searchParams.get('election');
   const [elections, setElections] = useState<ElectionRecord[]>([]);
   const [selectedElection, setSelectedElection] = useState<ElectionRecord | null>(null);
   const [loading, setLoading] = useState(true);
@@ -35,16 +53,30 @@ export default function AuditPage() {
   const [publishSuccess, setPublishSuccess] = useState(false);
   const [analytics, setAnalytics] = useState<any>(null);
   const [error, setError] = useState('');
+  const [focusedCandidateId, setFocusedCandidateId] = useState<string | null>(null);
 
   useEffect(() => {
     const loadData = async () => {
       try {
         await apiService.initialize();
-        const allElections = await apiService.getElections();
-        setElections(allElections);
-        // Auto-select the completed election if one exists
-        const completed = allElections.find(e => e.status === 'completed');
-        setSelectedElection(completed || allElections[0] || null);
+        // Administrators can audit every election. Voters only receive elections
+        // explicitly mapped to their enrolled booth.
+        const visibleElections = isAdmin
+          ? await apiService.getElections()
+          : currentVoter
+            ? await apiService.getElectionsForVoter(currentVoter)
+            : [];
+        setElections(visibleElections);
+        // Results start unselected unless the visitor deliberately followed a
+        // specific result link, e.g. /audit?election=<id>.
+        const requestedElection = requestedElectionId
+          ? visibleElections.find(e => e.id === requestedElectionId) || null
+          : null;
+        setSelectedElection(requestedElection);
+        setAnalytics(null);
+        if (requestedElectionId && !requestedElection) {
+          setError('That election is not available to your enrolled identity.');
+        }
       } catch (e) {
         console.error("Failed to load elections", e);
       } finally {
@@ -52,7 +84,7 @@ export default function AuditPage() {
       }
     };
     loadData();
-  }, []);
+  }, [isAdmin, currentVoter, requestedElectionId]);
 
   // Auto-analyze when a completed election is selected
   useEffect(() => {
@@ -69,7 +101,11 @@ export default function AuditPage() {
 
     try {
       await new Promise(resolve => setTimeout(resolve, 400));
-      const data = await apiService.getElectionAnalytics(selectedElection.id);
+      const data = isAdmin
+        ? await apiService.getElectionAnalytics(selectedElection.id)
+        : currentVoter
+          ? await apiService.getElectionAnalyticsForVoter(currentVoter, selectedElection.id)
+          : (() => { throw new Error('Sign in with an enrolled voter identity to view election results.'); })();
       setAnalytics(data);
     } catch (e: any) {
       setError(e.message || 'Failed to analyze election data');
@@ -97,12 +133,9 @@ export default function AuditPage() {
     }
   };
 
-  if (loading) {
-    return <div className="flex justify-center p-20"><Loader2 className="w-8 h-8 text-primary animate-spin" /></div>;
-  }
-
   // Prepare chart data
   const pieData = analytics?.results?.map((r: any, i: number) => ({
+    candidateId: r.candidateId,
     name: r.candidateName || r.candidateId,
     value: r.voteCount,
     party: r.partyName || 'Unknown',
@@ -110,12 +143,58 @@ export default function AuditPage() {
   })) || [];
 
   const barData = analytics?.results?.map((r: any, i: number) => ({
+    candidateId: r.candidateId,
     name: (r.candidateName || r.candidateId).split(' ').slice(-1)[0], // Surname
     fullName: r.candidateName || r.candidateId,
     votes: r.voteCount,
     party: r.partyName || 'Unknown',
     fill: getPartyColor(r.partyName, i),
   })) || [];
+
+  const boothData = analytics?.boothBreakdown?.map((booth: any, index: number) => ({
+    name: booth.boothName || booth.boothId,
+    fullName: booth.boothName || booth.boothId,
+    votes: booth.voteCount,
+    fill: CHART_COLORS[index % CHART_COLORS.length],
+  })) || [];
+
+  const dashboard = useMemo(() => {
+    if (!analytics) return null;
+    const winnerShare = analytics.winner?.percentage ?? 0;
+    const marginShare = analytics.totalVotes ? (analytics.margin / analytics.totalVotes) * 100 : 0;
+    const leadLabel = analytics.runnerUp
+      ? `${analytics.margin} vote${analytics.margin === 1 ? '' : 's'} ahead of ${analytics.runnerUp.candidateName}`
+      : 'Awaiting a runner-up candidate';
+    const largestBooth = [...(analytics.boothBreakdown || [])].sort((a: any, b: any) => b.voteCount - a.voteCount)[0];
+    const cumulativeTrend = (analytics.timeSeries || []).reduce((series: any[], point: any) => {
+      const previousTotal = series[series.length - 1]?.cumulativeVotes || 0;
+      series.push({ ...point, cumulativeVotes: previousTotal + point.votes });
+      return series;
+    }, []);
+    return {
+      winnerShare,
+      marginShare,
+      leadLabel,
+      largestBooth,
+      cumulativeTrend,
+      candidates: analytics.results?.length || 0,
+      integrityScore: analytics.blockchain.masterValid ? 100 : 0,
+    };
+  }, [analytics]);
+
+  useEffect(() => {
+    setFocusedCandidateId(analytics?.winner?.candidateId ?? null);
+  }, [analytics?.electionId, analytics?.winner?.candidateId]);
+
+  const focusedCandidate = analytics?.results?.find((result: any) => result.candidateId === focusedCandidateId)
+    || analytics?.results?.[0];
+  const focusedCandidateIndex = analytics?.results?.findIndex((result: any) => result.candidateId === focusedCandidate?.candidateId) ?? 0;
+
+  // Keep this return after every hook. Returning earlier during the first render
+  // would cause React to see a different hook order once loading completes.
+  if (loading) {
+    return <div className="flex justify-center p-20"><Loader2 className="w-8 h-8 text-primary animate-spin" /></div>;
+  }
 
   return (
     <div className="p-4 md:p-8 max-w-7xl mx-auto space-y-6">
@@ -153,8 +232,11 @@ export default function AuditPage() {
                 const el = elections.find(el => el.id === e.target.value) || null;
                 setSelectedElection(el);
                 setAnalytics(null);
+                setError('');
+                setSearchParams(el ? { election: el.id } : {});
               }}
             >
+              <option value="" disabled>Choose an election to view its result</option>
               {elections.map(e => (
                 <option key={e.id} value={e.id}>{e.title} ({e.status})</option>
               ))}
@@ -188,163 +270,344 @@ export default function AuditPage() {
         )}
       </Card>
 
+      {!selectedElection && !loading && (
+        <Card className="glass border-primary/20">
+          <CardContent className="flex flex-col items-center px-6 py-14 text-center">
+            <div className="mb-4 rounded-2xl bg-primary/10 p-4"><LockKeyhole className="h-8 w-8 text-primary" /></div>
+            <h2 className="font-display text-xl font-bold text-foreground">No enrolled election results</h2>
+            <p className="mt-2 max-w-md text-sm leading-relaxed text-muted-foreground">
+              Results are available only for elections assigned to your polling booth. Contact the election administrator if you believe an assignment is missing.
+            </p>
+          </CardContent>
+        </Card>
+      )}
+
       {analytics && (
         <motion.div initial={{ opacity: 0, y: 20 }} animate={{ opacity: 1, y: 0 }} className="space-y-6">
 
+          {/* Presentation hero: all figures below are calculated from the selected election's blocks. */}
+          <Card className="relative overflow-hidden border-primary/30 bg-gradient-to-br from-primary/20 via-card to-biochain-cyber/10 shadow-2xl">
+            <div className="absolute inset-0 analytics-grid opacity-40" />
+            <div className="absolute -right-16 -top-20 h-64 w-64 rounded-full bg-primary/20 blur-3xl" />
+            <div className="absolute -left-12 -bottom-20 h-52 w-52 rounded-full bg-biochain-cyber/15 blur-3xl" />
+            <CardContent className="relative p-6 md:p-8">
+              <div className="flex flex-col gap-6 lg:flex-row lg:items-end lg:justify-between">
+                <div className="max-w-2xl">
+                  <div className="mb-3 flex items-center gap-2">
+                    <Badge className="border-biochain-success/30 bg-biochain-success/15 text-biochain-success">
+                      <CircleCheckBig className="mr-1 h-3.5 w-3.5" /> VERIFIED LEDGER
+                    </Badge>
+                    <span className="text-xs font-semibold uppercase tracking-[0.2em] text-muted-foreground">Result command center</span>
+                  </div>
+                  <h2 className="font-display text-3xl font-bold tracking-tight text-foreground md:text-4xl">
+                    {selectedElection?.title}
+                  </h2>
+                  <p className="mt-2 text-sm leading-relaxed text-muted-foreground md:text-base">
+                    Election result calculated directly from cryptographically linked local vote blocks.
+                    {analytics.blockchain.masterValid ? ' Every inspected chain link is intact.' : ' Integrity attention is required.'}
+                  </p>
+                </div>
+                <div className="rounded-2xl border border-biochain-success/25 bg-background/45 px-5 py-4 backdrop-blur-sm">
+                  <p className="text-[11px] font-semibold uppercase tracking-[0.18em] text-muted-foreground">Declared leader</p>
+                  <div className="mt-1 flex items-center gap-3">
+                    <div className="rounded-xl bg-biochain-warning/15 p-2.5"><Trophy className="h-6 w-6 text-biochain-warning" /></div>
+                    <div>
+                      <p className="font-display text-xl font-bold text-foreground">{analytics.winner?.candidateName || 'No votes yet'}</p>
+                      <p className="text-sm text-biochain-success">{analytics.winner ? `${analytics.winner.voteCount} votes · ${analytics.winner.percentage}% share` : 'Awaiting ballots'}</p>
+                    </div>
+                  </div>
+                </div>
+              </div>
+            </CardContent>
+          </Card>
+
           {/* Summary Cards */}
-          <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-6 gap-4">
-            <Card className="glass border-border/50">
-              <CardContent className="p-4 text-center">
-                <p className="text-xs text-muted-foreground uppercase tracking-wider mb-1">Total Votes</p>
-                <p className="text-3xl font-bold font-display text-primary">{analytics.totalVotes}</p>
+          <div className="grid grid-cols-2 gap-4 md:grid-cols-3 xl:grid-cols-6">
+            <Card className="glass border-primary/20 bg-primary/5">
+              <CardContent className="p-4">
+                <div className="mb-3 flex items-center justify-between"><Users className="h-4 w-4 text-primary" /><span className="text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">Recorded</span></div>
+                <p className="font-display text-3xl font-bold text-primary">{analytics.totalVotes}</p>
+                <p className="mt-1 text-xs text-muted-foreground">Verified ballots</p>
               </CardContent>
             </Card>
 
-            <Card className="glass border-border/50 col-span-2">
-              <CardContent className="p-4 flex items-center gap-4">
-                <div className="w-12 h-12 rounded-full bg-biochain-success/10 flex items-center justify-center shrink-0">
-                  <Trophy className="w-6 h-6 text-biochain-success" />
-                </div>
-                <div>
-                  <p className="text-xs text-muted-foreground uppercase tracking-wider mb-1">Leading Candidate</p>
-                  <p className="text-lg font-bold text-foreground leading-tight">
-                    {analytics.winner?.candidateName || 'N/A'}
-                  </p>
-                  <p className="text-xs text-muted-foreground mt-0.5">
-                    {analytics.winner ? `${analytics.winner.partyName} — ${analytics.winner.voteCount} votes (${analytics.winner.percentage}%)` : '-'}
-                  </p>
-                </div>
+            <Card className="glass border-biochain-warning/20 bg-biochain-warning/5">
+              <CardContent className="p-4">
+                <div className="mb-3 flex items-center justify-between"><Medal className="h-4 w-4 text-biochain-warning" /><span className="text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">Winning share</span></div>
+                <p className="font-display text-3xl font-bold text-foreground">{dashboard?.winnerShare.toFixed(1)}<span className="text-lg">%</span></p>
+                <p className="mt-1 text-xs text-muted-foreground">Current leader</p>
               </CardContent>
             </Card>
 
-            <Card className="glass border-border/50">
-              <CardContent className="p-4 text-center">
-                <p className="text-xs text-muted-foreground uppercase tracking-wider mb-1">Win Margin</p>
-                <p className="text-2xl font-bold font-display text-foreground">{analytics.margin}</p>
-                <p className="text-[10px] text-muted-foreground">votes</p>
+            <Card className="glass border-biochain-cyber/20 bg-biochain-cyber/5">
+              <CardContent className="p-4">
+                <div className="mb-3 flex items-center justify-between"><TrendingUp className="h-4 w-4 text-biochain-cyber" /><span className="text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">Lead margin</span></div>
+                <p className="font-display text-3xl font-bold text-foreground">{analytics.margin}</p>
+                <p className="mt-1 text-xs text-muted-foreground">{dashboard?.marginShare.toFixed(1)}% of ballots</p>
               </CardContent>
             </Card>
 
-            <Card className="glass border-border/50">
-              <CardContent className="p-4 text-center">
-                <p className="text-xs text-muted-foreground uppercase tracking-wider mb-1">Chain Status</p>
-                {analytics.blockchain.masterValid ? (
-                  <Badge className="bg-biochain-success/20 text-biochain-success border-biochain-success/30 mt-1">
-                    <ShieldCheck className="w-3 h-3 mr-1" /> Intact
-                  </Badge>
-                ) : (
-                  <Badge variant="destructive" className="mt-1">Compromised</Badge>
-                )}
+            <Card className="glass border-biochain-success/20 bg-biochain-success/5">
+              <CardContent className="p-4">
+                <div className="mb-3 flex items-center justify-between"><ShieldCheck className="h-4 w-4 text-biochain-success" /><span className="text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">Integrity</span></div>
+                <p className="font-display text-3xl font-bold text-biochain-success">{dashboard?.integrityScore}%</p>
+                <p className="mt-1 text-xs text-muted-foreground">{analytics.blockchain.masterValid ? 'Chain links valid' : 'Chain needs review'}</p>
               </CardContent>
             </Card>
 
             <Card className="glass border-border/50">
-              <CardContent className="p-4 text-center">
-                <p className="text-xs text-muted-foreground uppercase tracking-wider mb-1">Local Blocks</p>
-                <p className="text-2xl font-bold font-display text-foreground">{analytics.blockchain.masterBlocks}</p>
+              <CardContent className="p-4">
+                <div className="mb-3 flex items-center justify-between"><Landmark className="h-4 w-4 text-primary" /><span className="text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">Booths</span></div>
+                <p className="font-display text-3xl font-bold text-foreground">{analytics.blockchain.totalBooths}</p>
+                <p className="mt-1 truncate text-xs text-muted-foreground">{dashboard?.largestBooth ? `${dashboard.largestBooth.voteCount} at ${dashboard.largestBooth.boothName}` : 'No ballots yet'}</p>
+              </CardContent>
+            </Card>
+
+            <Card className="glass border-border/50">
+              <CardContent className="p-4">
+                <div className="mb-3 flex items-center justify-between"><Activity className="h-4 w-4 text-primary" /><span className="text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">Field</span></div>
+                <p className="font-display text-3xl font-bold text-foreground">{dashboard?.candidates}</p>
+                <p className="mt-1 text-xs text-muted-foreground">Candidates in contest</p>
               </CardContent>
             </Card>
           </div>
 
-          <div className="grid lg:grid-cols-3 gap-6">
-            {/* Pie Chart */}
-            <Card className="glass border-border/50 lg:col-span-1">
-              <CardHeader className="pb-2">
-                <CardTitle className="text-lg">Vote Share</CardTitle>
+          <div className="grid gap-6 lg:grid-cols-3">
+            <Card className="relative overflow-hidden border-biochain-warning/25 bg-gradient-to-br from-biochain-warning/10 to-card lg:col-span-2">
+              <div className="absolute right-0 top-0 h-full w-1/2 bg-[radial-gradient(ellipse_at_top_right,hsl(var(--biochain-warning)/0.13),transparent_65%)]" />
+              <CardContent className="relative flex flex-col gap-5 p-6 sm:flex-row sm:items-center sm:justify-between">
+                <div>
+                  <p className="flex items-center gap-2 text-xs font-semibold uppercase tracking-[0.18em] text-biochain-warning"><Sparkles className="h-4 w-4" /> Live result insight</p>
+                  <h3 className="mt-3 font-display text-2xl font-bold text-foreground">{analytics.winner?.candidateName || 'No leader yet'}</h3>
+                  <p className="mt-2 text-sm text-muted-foreground">{dashboard?.leadLabel}</p>
+                  <div className="mt-4 flex flex-wrap gap-2 text-xs">
+                    <Badge variant="outline" className="border-biochain-warning/30 bg-biochain-warning/10">{analytics.winner?.partyName || 'Awaiting vote'}</Badge>
+                    <Badge variant="outline">{analytics.totalVotes} counted ballots</Badge>
+                  </div>
+                </div>
+                <div className="flex items-center gap-4 rounded-2xl border border-biochain-warning/20 bg-background/40 p-4">
+                  <div className="text-right"><p className="text-[10px] uppercase tracking-widest text-muted-foreground">Lead</p><p className="font-display text-3xl font-bold text-biochain-warning">+{analytics.margin}</p></div>
+                  <ChevronRight className="h-5 w-5 text-muted-foreground" />
+                  <div><p className="text-[10px] uppercase tracking-widest text-muted-foreground">Share</p><p className="font-display text-3xl font-bold text-foreground">{dashboard?.winnerShare.toFixed(1)}%</p></div>
+                </div>
+              </CardContent>
+            </Card>
+            <Card className="glass border-primary/20">
+              <CardContent className="p-6">
+                <p className="text-xs font-semibold uppercase tracking-[0.18em] text-muted-foreground">Audit confidence</p>
+                <div className="mt-4 flex items-center gap-4"><div className="h-3 flex-1 overflow-hidden rounded-full bg-muted"><motion.div initial={{ width: 0 }} animate={{ width: `${dashboard?.integrityScore ?? 0}%` }} transition={{ duration: 1.1 }} className="h-full rounded-full bg-gradient-to-r from-primary to-biochain-success" /></div><span className="font-display text-lg font-bold text-biochain-success">{dashboard?.integrityScore}%</span></div>
+                <p className="mt-4 text-xs leading-relaxed text-muted-foreground">Chain validation, transaction count and the Merkle commitment are available below for independent verification.</p>
+              </CardContent>
+            </Card>
+          </div>
+
+          <div className="grid gap-6 lg:grid-cols-2 xl:grid-cols-3">
+            {/* Interactive vote-share orbit */}
+            <Card className="result-chart-surface relative overflow-hidden border-sky-400/20">
+              <div className="chart-star-field" />
+              <CardHeader className="relative pb-0">
+                <div className="flex items-start justify-between gap-3">
+                  <div>
+                    <CardTitle className="text-lg text-white">Vote Share Orbit</CardTitle>
+                    <CardDescription className="text-slate-300">Hover or select a segment to inspect the candidate signal.</CardDescription>
+                  </div>
+                  <Badge className="border-sky-300/30 bg-sky-400/10 text-sky-200">LIVE LEDGER</Badge>
+                </div>
               </CardHeader>
-              <CardContent className="h-[300px] flex items-center justify-center">
+              <CardContent className="relative h-[360px] pt-2">
                 {analytics.totalVotes > 0 ? (
                   <ResponsiveContainer width="100%" height="100%">
                     <PieChart>
+                      <defs>
+                        {pieData.map((entry: any, index: number) => (
+                          <linearGradient key={entry.candidateId} id={`orbit-gradient-${index}`} x1="0" y1="0" x2="1" y2="1">
+                            <stop offset="0%" stopColor={entry.fill} stopOpacity={1} />
+                            <stop offset="100%" stopColor={entry.fill} stopOpacity={0.55} />
+                          </linearGradient>
+                        ))}
+                      </defs>
                       <Pie
                         data={pieData}
                         dataKey="value"
                         nameKey="name"
                         cx="50%"
                         cy="50%"
-                        innerRadius={55}
-                        outerRadius={85}
-                        paddingAngle={4}
+                        innerRadius={76}
+                        outerRadius={116}
+                        paddingAngle={5}
                         label={({ name, percent }: any) => `${name?.split(' ').slice(-1)[0]} ${(percent * 100).toFixed(0)}%`}
                         labelLine={false}
+                        onMouseEnter={(_: any, index: number) => setFocusedCandidateId(pieData[index].candidateId)}
+                        onClick={(_: any, index: number) => setFocusedCandidateId(pieData[index].candidateId)}
                       >
                         {pieData.map((entry: any, index: number) => (
-                          <Cell key={`cell-${index}`} fill={entry.fill} />
+                          <Cell
+                            key={`cell-${index}`}
+                            fill={`url(#orbit-gradient-${index})`}
+                            stroke={entry.candidateId === focusedCandidate?.candidateId ? '#E0F2FE' : 'rgba(255,255,255,0.12)'}
+                            strokeWidth={entry.candidateId === focusedCandidate?.candidateId ? 3 : 1}
+                            opacity={focusedCandidate && entry.candidateId !== focusedCandidate.candidateId ? 0.48 : 1}
+                          />
                         ))}
+                        <Label value={`${focusedCandidate?.percentage ?? 0}%`} position="center" className="fill-white font-display text-3xl font-bold" />
+                        <Label value="SELECTED SHARE" position="center" dy={24} className="fill-slate-300 text-[9px] font-bold" />
                       </Pie>
                       <RechartsTooltip
-                        contentStyle={{ backgroundColor: 'hsl(var(--card))', borderColor: 'hsl(var(--border))', borderRadius: '8px' }}
-                        itemStyle={{ color: 'hsl(var(--foreground))' }}
-                        formatter={(value: any, name: any) => [`${value} votes`, name]}
+                        content={<ResultTooltip />}
+                        isAnimationActive={false}
+                        animationDuration={0}
+                        trigger="item"
                       />
                     </PieChart>
                   </ResponsiveContainer>
                 ) : (
-                  <p className="text-muted-foreground text-sm">No votes cast yet</p>
+                  <p className="text-slate-300 text-sm">No votes cast yet</p>
+                )}
+                {focusedCandidate && (
+                  <div className="absolute bottom-4 left-4 right-4 flex items-center justify-between rounded-xl border border-white/10 bg-slate-950/55 px-4 py-3 backdrop-blur-md">
+                    <div className="min-w-0"><p className="truncate text-sm font-semibold text-white">{focusedCandidate.candidateName}</p><p className="text-xs text-slate-300">{focusedCandidate.partyName}</p></div>
+                    <div className="ml-3 text-right"><p className="font-display text-lg font-bold text-white">{focusedCandidate.voteCount}</p><p className="text-[10px] uppercase tracking-wider text-sky-200">votes</p></div>
+                  </div>
                 )}
               </CardContent>
             </Card>
 
-            {/* Bar Chart */}
-            <Card className="glass border-border/50 lg:col-span-1">
-              <CardHeader className="pb-2">
-                <CardTitle className="text-lg">Candidate Votes</CardTitle>
+            {/* Ranked, selectable candidate signal */}
+            <Card className="result-chart-surface relative overflow-hidden border-violet-400/20">
+              <div className="chart-scan-line" />
+              <CardHeader className="relative pb-0">
+                <div className="flex items-start justify-between gap-3">
+                  <div><CardTitle className="text-lg text-white">Candidate Signal Board</CardTitle><CardDescription className="text-slate-300">Click a bar to lock the candidate across the dashboard.</CardDescription></div>
+                  <span className="font-mono text-xs text-violet-200">RANKED / {analytics.results.length}</span>
+                </div>
               </CardHeader>
-              <CardContent className="h-[300px]">
+              <CardContent className="relative h-[360px] pt-4">
                 {analytics.totalVotes > 0 ? (
                   <ResponsiveContainer width="100%" height="100%">
-                    <BarChart data={barData} margin={{ top: 10, right: 10, left: 0, bottom: 0 }}>
-                      <CartesianGrid strokeDasharray="3 3" stroke="hsl(var(--border))" />
-                      <XAxis dataKey="name" tick={{ fontSize: 11, fill: 'hsl(var(--muted-foreground))' }} />
-                      <YAxis tick={{ fontSize: 11, fill: 'hsl(var(--muted-foreground))' }} allowDecimals={false} />
-                      <RechartsTooltip
-                        contentStyle={{ backgroundColor: 'hsl(var(--card))', borderColor: 'hsl(var(--border))', borderRadius: '8px' }}
-                        formatter={(value: any, _: any, entry: any) => [`${value} votes`, entry.payload.fullName]}
-                      />
-                      <Bar dataKey="votes" radius={[4, 4, 0, 0]}>
+                    <BarChart layout="vertical" data={barData} margin={{ top: 12, right: 28, left: 14, bottom: 10 }} barCategoryGap="24%" onClick={(state: any) => state?.activePayload?.[0]?.payload && setFocusedCandidateId(state.activePayload[0].payload.candidateId)}>
+                      <defs>
                         {barData.map((entry: any, index: number) => (
-                          <Cell key={`bar-${index}`} fill={entry.fill} />
+                          <linearGradient key={entry.candidateId} id={`signal-gradient-${index}`} x1="0" y1="0" x2="1" y2="0">
+                            <stop offset="0%" stopColor={entry.fill} stopOpacity={0.55} /><stop offset="100%" stopColor={entry.fill} stopOpacity={1} />
+                          </linearGradient>
+                        ))}
+                      </defs>
+                      <CartesianGrid horizontal={false} stroke="rgba(148,163,184,0.20)" />
+                      <XAxis type="number" tick={{ fontSize: 11, fill: '#CBD5E1' }} axisLine={false} tickLine={false} allowDecimals={false} />
+                      <YAxis type="category" dataKey="name" width={72} tick={{ fontSize: 12, fill: '#E2E8F0', fontWeight: 600 }} axisLine={false} tickLine={false} />
+                      <RechartsTooltip content={<ResultTooltip />} isAnimationActive={false} animationDuration={0} shared cursor={{ fill: 'rgba(255,255,255,0.05)' }} />
+                      <Bar dataKey="votes" radius={[0, 9, 9, 0]} animationDuration={1200} label={{ position: 'right', fill: '#F8FAFC', fontSize: 12, fontWeight: 700 }}>
+                        {barData.map((entry: any, index: number) => (
+                          <Cell key={`bar-${index}`} fill={`url(#signal-gradient-${index})`} opacity={focusedCandidate && entry.candidateId !== focusedCandidate.candidateId ? 0.38 : 1} />
                         ))}
                       </Bar>
                     </BarChart>
                   </ResponsiveContainer>
                 ) : (
                   <div className="w-full h-full flex items-center justify-center">
-                    <p className="text-muted-foreground text-sm">No vote data</p>
+                    <p className="text-slate-300 text-sm">No vote data</p>
                   </div>
                 )}
               </CardContent>
             </Card>
 
-            {/* Time Series Area Chart */}
-            <Card className="glass border-border/50 lg:col-span-1">
-              <CardHeader className="pb-2">
-                <CardTitle className="text-lg flex items-center gap-2"><TrendingUp className="w-4 h-4" /> Voting Trend</CardTitle>
-                <CardDescription>Votes recorded over time</CardDescription>
+            {/* Cumulative vote telemetry */}
+            <Card className="result-chart-surface relative overflow-hidden border-emerald-400/20">
+              <CardHeader className="relative pb-0">
+                <CardTitle className="text-lg flex items-center gap-2 text-white"><TrendingUp className="w-4 h-4 text-emerald-300" /> Cumulative Ballot Flow</CardTitle>
+                <CardDescription className="text-slate-300">Running total of verified ballots — each point adds the votes from that time window.</CardDescription>
               </CardHeader>
-              <CardContent className="h-[300px]">
+              <CardContent className="relative h-[360px] pt-4">
                 {analytics.timeSeries && analytics.timeSeries.length > 0 ? (
                   <ResponsiveContainer width="100%" height="100%">
-                    <AreaChart data={analytics.timeSeries} margin={{ top: 10, right: 10, left: 0, bottom: 0 }}>
+                    <AreaChart data={dashboard?.cumulativeTrend || []} margin={{ top: 18, right: 16, left: 4, bottom: 8 }}>
                       <defs>
-                        <linearGradient id="colorVotes" x1="0" y1="0" x2="0" y2="1">
-                          <stop offset="5%" stopColor="hsl(var(--primary))" stopOpacity={0.3} />
-                          <stop offset="95%" stopColor="hsl(var(--primary))" stopOpacity={0} />
+                        <linearGradient id="telemetry-gradient" x1="0" y1="0" x2="0" y2="1">
+                          <stop offset="0%" stopColor="#34D399" stopOpacity={0.70} />
+                          <stop offset="75%" stopColor="#34D399" stopOpacity={0.08} />
+                          <stop offset="100%" stopColor="#34D399" stopOpacity={0} />
                         </linearGradient>
                       </defs>
-                      <XAxis dataKey="time" tick={{ fontSize: 9, fill: 'hsl(var(--muted-foreground))' }} tickFormatter={(val) => val.split(' ')[1] || val} />
-                      <YAxis tick={{ fontSize: 10, fill: 'hsl(var(--muted-foreground))' }} allowDecimals={false} />
-                      <RechartsTooltip
-                        contentStyle={{ backgroundColor: 'hsl(var(--card))', borderColor: 'hsl(var(--border))', borderRadius: '8px' }}
-                      />
-                      <Area type="monotone" dataKey="votes" stroke="hsl(var(--primary))" fillOpacity={1} fill="url(#colorVotes)" />
+                      <CartesianGrid vertical={false} stroke="rgba(148,163,184,0.20)" />
+                      <XAxis dataKey="time" tick={{ fontSize: 10, fill: '#CBD5E1' }} tickLine={false} axisLine={false} tickFormatter={(val) => val.split(' ')[1] || val} minTickGap={32} />
+                      <YAxis tick={{ fontSize: 10, fill: '#CBD5E1' }} tickLine={false} axisLine={false} allowDecimals={false} width={46} />
+                      <ReferenceLine y={analytics.totalVotes} stroke="#A7F3D0" strokeDasharray="4 4" label={{ value: 'FINAL COUNT', position: 'insideTopRight', fill: '#A7F3D0', fontSize: 9 }} />
+                      <RechartsTooltip content={<ResultTooltip />} isAnimationActive={false} animationDuration={0} shared cursor={{ stroke: '#A7F3D0', strokeWidth: 1 }} />
+                      <Area type="monotone" dataKey="cumulativeVotes" stroke="#6EE7B7" strokeWidth={3} fillOpacity={1} fill="url(#telemetry-gradient)" activeDot={{ r: 6, fill: '#ECFDF5', stroke: '#10B981', strokeWidth: 3 }} animationDuration={700} />
                     </AreaChart>
                   </ResponsiveContainer>
                 ) : (
                   <div className="w-full h-full flex items-center justify-center">
-                    <p className="text-muted-foreground text-sm">No time series data available</p>
+                    <p className="text-slate-300 text-sm">No time series data available</p>
                   </div>
                 )}
+                <div className="absolute bottom-5 left-5 right-5 flex items-center justify-between gap-3 text-[9px] uppercase tracking-wider text-emerald-200"><span className="shrink-0">First ballot</span><span className="truncate text-right">Final total: {analytics.totalVotes}</span></div>
+              </CardContent>
+            </Card>
+
+            {/* Raw voting intensity: per-bucket events, distinct from cumulative telemetry. */}
+            <Card className="result-chart-surface relative overflow-hidden border-fuchsia-400/20">
+              <CardHeader className="relative pb-0">
+                <CardTitle className="text-lg text-white">Ballot Velocity</CardTitle>
+                <CardDescription className="text-slate-300">Verified votes captured in each time window</CardDescription>
+              </CardHeader>
+              <CardContent className="relative h-[360px] pt-4">
+                {analytics.timeSeries?.length ? (
+                  <ResponsiveContainer width="100%" height="100%">
+                    <BarChart data={analytics.timeSeries} margin={{ top: 16, right: 16, left: 4, bottom: 10 }} barCategoryGap="32%">
+                      <defs><linearGradient id="velocity-gradient" x1="0" y1="0" x2="0" y2="1"><stop offset="0%" stopColor="#F0ABFC" /><stop offset="100%" stopColor="#A855F7" stopOpacity={0.55} /></linearGradient></defs>
+                      <CartesianGrid vertical={false} stroke="rgba(148,163,184,0.20)" />
+                      <XAxis dataKey="time" tick={{ fontSize: 10, fill: '#CBD5E1' }} tickLine={false} axisLine={false} tickFormatter={(value) => value.split(' ')[1] || value} minTickGap={32} />
+                      <YAxis tick={{ fontSize: 10, fill: '#CBD5E1' }} tickLine={false} axisLine={false} allowDecimals={false} width={46} />
+                      <RechartsTooltip content={<ResultTooltip />} isAnimationActive={false} animationDuration={0} shared cursor={{ fill: 'rgba(217,70,239,0.10)' }} />
+                      <Bar dataKey="votes" fill="url(#velocity-gradient)" radius={[7, 7, 0, 0]} animationDuration={700} />
+                    </BarChart>
+                  </ResponsiveContainer>
+                ) : <div className="flex h-full items-center justify-center text-sm text-slate-300">No ballot events yet</div>}
+                <div className="absolute bottom-5 left-5 text-[10px] uppercase tracking-wider text-fuchsia-200">Event-rate telemetry</div>
+              </CardContent>
+            </Card>
+
+            {/* Booth-level comparison */}
+            <Card className="result-chart-surface relative overflow-hidden border-orange-300/20">
+              <CardHeader className="relative pb-0">
+                <CardTitle className="text-lg text-white">Booth Distribution</CardTitle>
+                <CardDescription className="text-slate-300">Verified ballots by enrolled polling booth</CardDescription>
+              </CardHeader>
+              <CardContent className="relative h-[360px] pt-4">
+                {boothData.length ? (
+                  <ResponsiveContainer width="100%" height="100%">
+                    <BarChart layout="vertical" data={boothData} margin={{ top: 14, right: 24, left: 16, bottom: 10 }} barCategoryGap="26%">
+                      <defs>{boothData.map((booth: any, index: number) => <linearGradient key={booth.name} id={`booth-gradient-${index}`} x1="0" y1="0" x2="1" y2="0"><stop offset="0%" stopColor={booth.fill} stopOpacity={0.45} /><stop offset="100%" stopColor={booth.fill} /></linearGradient>)}</defs>
+                      <CartesianGrid horizontal={false} stroke="rgba(148,163,184,0.20)" />
+                      <XAxis type="number" tick={{ fontSize: 10, fill: '#CBD5E1' }} tickLine={false} axisLine={false} allowDecimals={false} />
+                      <YAxis type="category" dataKey="name" width={88} tick={{ fontSize: 11, fill: '#E2E8F0' }} tickLine={false} axisLine={false} />
+                      <RechartsTooltip content={<ResultTooltip />} isAnimationActive={false} animationDuration={0} shared cursor={{ fill: 'rgba(251,146,60,0.08)' }} />
+                      <Bar dataKey="votes" radius={[0, 8, 8, 0]} label={{ position: 'right', fill: '#F8FAFC', fontSize: 12, fontWeight: 700 }} animationDuration={700}>{boothData.map((booth: any, index: number) => <Cell key={booth.name} fill={`url(#booth-gradient-${index})`} />)}</Bar>
+                    </BarChart>
+                  </ResponsiveContainer>
+                ) : <div className="flex h-full items-center justify-center text-sm text-slate-300">No booth allocation data</div>}
+                <div className="absolute bottom-5 left-5 text-[10px] uppercase tracking-wider text-orange-200">{analytics.blockchain.totalBooths} booth{analytics.blockchain.totalBooths === 1 ? '' : 's'} observed</div>
+              </CardContent>
+            </Card>
+
+            {/* Independent cryptographic integrity view. */}
+            <Card className="result-chart-surface relative overflow-hidden border-cyan-300/20">
+              <CardHeader className="relative pb-0">
+                <CardTitle className="text-lg text-white">Proof Integrity Core</CardTitle>
+                <CardDescription className="text-slate-300">SHA-256 chain and Merkle commitment status</CardDescription>
+              </CardHeader>
+              <CardContent className="relative h-[360px] pt-1">
+                <ResponsiveContainer width="100%" height="100%">
+                  <RadialBarChart cx="50%" cy="48%" innerRadius="66%" outerRadius="91%" barSize={18} data={[{ name: 'SHA-256 chain integrity', value: dashboard?.integrityScore ?? 0, fill: '#22D3EE' }]} startAngle={210} endAngle={-30}>
+                    <PolarAngleAxis type="number" domain={[0, 100]} tick={false} />
+                    <RadialBar background={{ fill: 'rgba(148,163,184,0.16)' }} dataKey="value" cornerRadius={12} />
+                    <RechartsTooltip content={<ResultTooltip />} isAnimationActive={false} animationDuration={0} trigger="item" />
+                    <Label value={`${dashboard?.integrityScore ?? 0}%`} position="center" className="fill-white font-display text-4xl font-bold" />
+                    <Label value="CHAIN VALID" position="center" dy={28} className="fill-cyan-200 text-[10px] font-bold" />
+                  </RadialBarChart>
+                </ResponsiveContainer>
+                <div className="absolute bottom-5 left-5 right-5 grid grid-cols-2 gap-3 text-center"><div className="rounded-lg border border-white/10 bg-slate-950/40 px-2 py-2"><p className="font-mono text-sm font-bold text-white">{analytics.blockchain.leafCount}</p><p className="text-[9px] uppercase tracking-wider text-slate-300">Merkle leaves</p></div><div className="rounded-lg border border-white/10 bg-slate-950/40 px-2 py-2"><p className="font-mono text-sm font-bold text-white">{analytics.blockchain.masterBlocks}</p><p className="text-[9px] uppercase tracking-wider text-slate-300">Chain blocks</p></div></div>
               </CardContent>
             </Card>
           </div>

@@ -57,6 +57,12 @@ export interface ElectionRecord {
   constituency: string;
   state: string;
   createdAt: string;
+  winnerCandidateId?: string;
+  winnerName?: string;
+  winnerVoteCount?: number;
+  totalVotes?: number;
+  resultMerkleRoot?: string;
+  resultsPublishedAt?: string;
 }
 
 export interface CandidateRecord {
@@ -333,22 +339,39 @@ function rowToVote(v: any, electionId = ''): VoteRecord {
     electionId,
     voterId: v.voter_id,
     candidateId: v.candidate,
-    blockHash: v.id,
+    blockHash: v.block_hash ?? v.id,
     blockIndex: 0,
     timestamp: v.created_at,
   };
+}
+
+/**
+ * Supabase's legacy votes.id column is UUID while a blockchain block hash is
+ * a 64-character SHA-256 value.  Keep the block hash in its own column and
+ * derive a stable UUID only for the relational primary key.
+ */
+function voteDatabaseId(id: string): string {
+  if (/^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(id)) {
+    return id;
+  }
+
+  const hex = id.replace(/[^0-9a-f]/gi, '').toLowerCase().padEnd(32, '0');
+  return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-4${hex.slice(13, 16)}-8${hex.slice(17, 20)}-${hex.slice(20, 32)}`;
 }
 
 export const voteDB = {
   async save(vote: VoteRecord): Promise<void> {
     // During voting: save is a no-op for Supabase (data is in the blockchain)
     // This is only called on publish
-    const { error } = await supabase.from('votes').upsert({
-      id: vote.id,
-      voter_id: vote.voterId,
-      candidate: vote.candidateId,
-      created_at: vote.timestamp,
-    });
+    const { error } = await supabase
+      .from('votes')
+      .upsert({
+        id: voteDatabaseId(vote.id),
+        voter_id: vote.voterId,
+        candidate: vote.candidateId,
+        block_hash: vote.blockHash,
+        created_at: vote.timestamp,
+      }, { onConflict: 'block_hash' });
     if (error) {
       console.warn('[voteDB] Supabase save failed (offline mode):', error);
       throw new Error(error.message);
@@ -423,6 +446,12 @@ function mapElection(row: any): ElectionRecord {
     constituency: row.constituency,
     state: row.state,
     createdAt: row.created_at,
+    winnerCandidateId: row.winner_candidate_id ?? undefined,
+    winnerName: row.winner_name ?? undefined,
+    winnerVoteCount: row.winner_vote_count ?? undefined,
+    totalVotes: row.total_votes ?? undefined,
+    resultMerkleRoot: row.result_merkle_root ?? undefined,
+    resultsPublishedAt: row.results_published_at ?? undefined,
   };
 }
 
@@ -502,6 +531,24 @@ export const electionDB = {
       if (c !== null) return c;
     } catch {}
     return dbCount('elections');
+  },
+  savePublishedResult: async (electionId: string, result: {
+    winnerCandidateId: string | null;
+    winnerName: string | null;
+    winnerVoteCount: number;
+    totalVotes: number;
+    resultMerkleRoot: string;
+    resultsPublishedAt: string;
+  }): Promise<void> => {
+    const { error } = await supabase.from('elections').update({
+      winner_candidate_id: result.winnerCandidateId,
+      winner_name: result.winnerName,
+      winner_vote_count: result.winnerVoteCount,
+      total_votes: result.totalVotes,
+      result_merkle_root: result.resultMerkleRoot,
+      results_published_at: result.resultsPublishedAt,
+    }).eq('id', electionId);
+    if (error) throw new Error(`Supabase: ${error.message}`);
   },
 };
 

@@ -145,7 +145,7 @@ function ElectionCard({ election, index, votedElections }: { election: ElectionR
           {election.status === 'completed' && (
             <Button
               variant="outline"
-              onClick={() => navigate('/audit')}
+              onClick={() => navigate(`/audit?election=${encodeURIComponent(election.id)}`)}
               className="w-full"
             >
               View Results <BarChart3 className="w-4 h-4 ml-1" />
@@ -198,7 +198,7 @@ const Dashboard = () => {
           setMappedElections(voterElections);
         } else {
           setAssignedBoothName(null);
-          setMappedElections(null);
+          setMappedElections([]);
         }
       }
 
@@ -207,9 +207,10 @@ const Dashboard = () => {
     load();
   }, [setElections, currentVoter]);
 
-  // Show booth-mapped elections when assigned; otherwise fall back to constituency/state match
+  // An explicit booth-to-election mapping is required. Constituency/state similarity
+  // must never expose an election a voter was not enrolled for.
   const relevantElections = currentVoter
-    ? mappedElections ?? elections.filter(e => e.constituency === currentVoter.constituency || (currentVoter.state && e.state === currentVoter.state))
+    ? mappedElections ?? []
     : elections;
 
   return (

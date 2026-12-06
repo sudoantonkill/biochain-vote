@@ -13,7 +13,8 @@ import { useAppStore } from '@/store/useAppStore';
 import { apiService } from '@/services/apiService';
 import { fingerprintEnroll, isFingerprintServiceAvailable } from '@/services/biometricService';
 import { useNavigate } from 'react-router-dom';
-import { generateQRDataURL } from '@/utils/qrGenerator';
+import { buildVerificationUrl } from '@/utils/qrGenerator';
+import { QRCodeImage } from '@/components/QRCodeImage';
 import { CsvImportManager } from '@/components/admin/CsvImportManager';
 import type { Voter, ElectionRecord, CandidateRecord } from '@/services/dbService';
 
@@ -305,13 +306,14 @@ function VoterManager() {
           </DialogHeader>
           {qrVoter && (
             <div className="space-y-3">
-              <img
-                src={generateQRDataURL(`biochain://voter/${qrVoter.id}/constituency/${qrVoter.constituency || 'none'}`, 220)}
+              <QRCodeImage
+                value={buildVerificationUrl('/identity', { credential: 'identity', voter: qrVoter.id })}
+                size={220}
                 alt="Voter QR"
                 className="mx-auto rounded-lg border border-border"
               />
               <p className="text-[10px] text-muted-foreground font-mono break-all">
-                biochain://voter/{qrVoter.id}
+                {buildVerificationUrl('/identity', { credential: 'identity', voter: qrVoter.id })}
               </p>
             </div>
           )}
@@ -572,13 +574,14 @@ function ElectionManager() {
           </DialogHeader>
           {qrElection && (
             <div className="space-y-3">
-              <img
-                src={generateQRDataURL(`biochain://election/${qrElection.id}`, 220)}
+              <QRCodeImage
+                value={buildVerificationUrl('/audit', { election: qrElection.id })}
+                size={220}
                 alt="Election QR"
                 className="mx-auto rounded-lg border border-border"
               />
               <p className="text-[10px] text-muted-foreground font-mono break-all">
-                biochain://election/{qrElection.id}
+                {buildVerificationUrl('/audit', { election: qrElection.id })}
               </p>
               <p className="text-xs text-muted-foreground">Display this QR at the polling booth entrance</p>
             </div>

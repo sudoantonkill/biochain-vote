@@ -78,6 +78,19 @@ export const apiService = {
     return all.filter(e => assignedElectionIds.includes(e.id));
   },
 
+  /**
+   * Results access is limited to elections explicitly mapped to the voter's booth.
+   * This is deliberately stricter than a constituency/state match: an assignment is
+   * required before a voter can retrieve an election's aggregate result data.
+   */
+  async getElectionAnalyticsForVoter(voter: Voter, electionId: string): Promise<any> {
+    const eligibleElections = await this.getElectionsForVoter(voter);
+    if (!eligibleElections.some(election => election.id === electionId)) {
+      throw new Error('You are not enrolled for this election, so its results are not available to your identity.');
+    }
+    return this.getElectionAnalytics(electionId);
+  },
+
   async saveElection(election: ElectionRecord): Promise<void> {
     return electionDB.save(election);
   },
@@ -353,7 +366,28 @@ export const apiService = {
       }
     }
     
-    return { success: publishedCount > 0, publishedVotes: publishedCount };
+    if (publishedCount !== voteBlocks.length || voteBlocks.length === 0) {
+      return { success: false, publishedVotes: publishedCount };
+    }
+
+    const [analytics, electionMerkle] = await Promise.all([
+      localBlockchain.getElectionAnalytics(electionId),
+      localBlockchain.getElectionMerkleRoot(electionId),
+    ]);
+    const winnerCandidate = analytics.winner
+      ? await candidateDB.getById(analytics.winner.candidateId)
+      : undefined;
+
+    await electionDB.savePublishedResult(electionId, {
+      winnerCandidateId: analytics.winner?.candidateId ?? null,
+      winnerName: winnerCandidate?.name ?? null,
+      winnerVoteCount: analytics.winner?.voteCount ?? 0,
+      totalVotes: analytics.totalVotes,
+      resultMerkleRoot: electionMerkle.merkleRoot,
+      resultsPublishedAt: new Date().toISOString(),
+    });
+
+    return { success: true, publishedVotes: publishedCount };
   },
 
   // ===== Admin Operations =====

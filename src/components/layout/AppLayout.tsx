@@ -1,8 +1,9 @@
-import { NavLink, useLocation } from 'react-router-dom';
-import { Home, Vote, ShieldCheck, User, BarChart3, Users, Fingerprint, Network } from 'lucide-react';
+import { NavLink, useLocation, useNavigate } from 'react-router-dom';
+import { Home, Vote, ShieldCheck, User, BarChart3, Users, Fingerprint, Network, ArrowLeft, LogOut } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { useIsMobile } from '@/hooks/use-mobile';
 import { useAppStore } from '@/store/useAppStore';
+import { Button } from '@/components/ui/button';
 
 const navItems = [
   { to: '/dashboard', label: 'Home', icon: Home },
@@ -21,9 +22,14 @@ const adminItems = [
 export function AppLayout({ children }: { children: React.ReactNode }) {
   const isMobile = useIsMobile();
   const location = useLocation();
-  const { isAdmin } = useAppStore();
+  const navigate = useNavigate();
+  const { isAdmin, logout } = useAppStore();
 
   const isActive = (path: string) => location.pathname === path;
+  const handleLogout = () => {
+    logout();
+    navigate('/', { replace: true });
+  };
 
   return (
     <div className="min-h-screen flex flex-col md:flex-row bg-background">
@@ -98,6 +104,14 @@ export function AppLayout({ children }: { children: React.ReactNode }) {
 
       {/* Main content */}
       <main className="flex-1 pb-20 md:pb-0 overflow-auto">
+        <header className="sticky top-0 z-30 flex items-center justify-end gap-2 border-b border-border bg-background/90 px-4 py-2 backdrop-blur md:px-8">
+          <Button variant="ghost" size="sm" onClick={() => navigate(-1)} className="gap-2">
+            <ArrowLeft className="h-4 w-4" /> Back
+          </Button>
+          <Button variant="outline" size="sm" onClick={handleLogout} className="gap-2 text-destructive hover:text-destructive">
+            <LogOut className="h-4 w-4" /> Logout
+          </Button>
+        </header>
         {children}
       </main>
 
