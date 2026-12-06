@@ -99,6 +99,7 @@ export default function AuditPage() {
   const [expandedChart, setExpandedChart] = useState<string | null>(null);
   const [cumulativeCursor, setCumulativeCursor] = useState<any | null>(null);
   const [cumulativeHovering, setCumulativeHovering] = useState(false);
+  const [hoveredMark, setHoveredMark] = useState<{ chart: string; index: number } | null>(null);
 
   useEffect(() => {
     const loadData = async () => {
@@ -223,6 +224,13 @@ export default function AuditPage() {
 
   const focusCandidate = useCallback((candidateId: string) => {
     setFocusedCandidateId(current => current === candidateId ? current : candidateId);
+  }, []);
+  const setChartHover = useCallback((chart: string, index: number | undefined) => {
+    if (typeof index !== 'number' || index < 0) return;
+    setHoveredMark(current => current?.chart === chart && current.index === index ? current : { chart, index });
+  }, []);
+  const clearChartHover = useCallback((chart: string) => {
+    setHoveredMark(current => current?.chart === chart ? null : current);
   }, []);
 
   const isExpanded = useCallback((chart: string) => expandedChart === chart, [expandedChart]);
@@ -624,7 +632,7 @@ export default function AuditPage() {
               <CardContent className={`relative ${chartHeight('candidates')} pt-4`}>
                 {analytics.totalVotes > 0 ? (
                   <ResponsiveContainer width="100%" height="100%">
-                    <BarChart layout="vertical" data={barData} margin={{ top: 12, right: 28, left: 14, bottom: 10 }} barCategoryGap="24%" onClick={(state: any) => state?.activePayload?.[0]?.payload && focusCandidate(state.activePayload[0].payload.candidateId)}>
+                    <BarChart layout="vertical" data={barData} margin={{ top: 12, right: 28, left: 14, bottom: 10 }} barCategoryGap="24%" onClick={(state: any) => state?.activePayload?.[0]?.payload && focusCandidate(state.activePayload[0].payload.candidateId)} onMouseMove={(state: any) => setChartHover('candidate', state?.activeTooltipIndex)} onMouseLeave={() => clearChartHover('candidate')}>
                       <defs>
                         {barData.map((entry: any, index: number) => (
                           <linearGradient key={entry.candidateId} id={`signal-gradient-${index}`} x1="0" y1="0" x2="1" y2="0">
@@ -637,9 +645,11 @@ export default function AuditPage() {
                       <YAxis type="category" dataKey="name" width={72} tick={{ fontSize: 12, fill: '#E2E8F0', fontWeight: 600 }} axisLine={false} tickLine={false} />
                       <RechartsTooltip content={ResultTooltip} isAnimationActive={false} animationDuration={0} shared={false} cursor={{ fill: 'rgba(255,255,255,0.05)' }} />
                       <Bar dataKey="votes" radius={[0, 9, 9, 0]} isAnimationActive={false} label={{ position: 'right', fill: '#F8FAFC', fontSize: 12, fontWeight: 700 }}>
-                        {barData.map((entry: any, index: number) => (
-                          <Cell key={`bar-${index}`} fill={`url(#signal-gradient-${index})`} opacity={focusedCandidate && entry.candidateId !== focusedCandidate.candidateId ? 0.38 : 1} />
-                        ))}
+                        {barData.map((entry: any, index: number) => {
+                          const isHovered = hoveredMark?.chart === 'candidate' && hoveredMark.index === index;
+                          const hasHover = hoveredMark?.chart === 'candidate';
+                          return <Cell key={`bar-${index}`} fill={`url(#signal-gradient-${index})`} opacity={hasHover ? (isHovered ? 1 : 0.28) : (focusedCandidate && entry.candidateId !== focusedCandidate.candidateId ? 0.38 : 1)} stroke={isHovered ? '#F5F3FF' : 'transparent'} strokeWidth={isHovered ? 2 : 0} />;
+                        })}
                       </Bar>
                     </BarChart>
                   </ResponsiveContainer>
@@ -724,13 +734,19 @@ export default function AuditPage() {
               <CardContent className={`relative ${chartHeight('velocity')} pt-4`}>
                 {telemetryData.length ? (
                   <ResponsiveContainer width="100%" height="100%">
-                    <BarChart data={telemetryData} margin={{ top: 16, right: 16, left: 4, bottom: 10 }} barCategoryGap="32%">
+                    <BarChart data={telemetryData} margin={{ top: 16, right: 16, left: 4, bottom: 10 }} barCategoryGap="32%" onMouseMove={(state: any) => setChartHover('velocity', state?.activeTooltipIndex)} onMouseLeave={() => clearChartHover('velocity')}>
                       <defs><linearGradient id="velocity-gradient" x1="0" y1="0" x2="0" y2="1"><stop offset="0%" stopColor="#F0ABFC" /><stop offset="100%" stopColor="#A855F7" stopOpacity={0.55} /></linearGradient></defs>
                       <CartesianGrid vertical={false} stroke="rgba(148,163,184,0.20)" />
                       <XAxis dataKey="time" tick={{ fontSize: 10, fill: '#CBD5E1' }} tickLine={false} axisLine={false} tickFormatter={(value) => value.split(' ')[1] || value} minTickGap={32} />
                       <YAxis tick={{ fontSize: 10, fill: '#CBD5E1' }} tickLine={false} axisLine={false} allowDecimals={false} width={46} />
                       <RechartsTooltip content={ResultTooltip} isAnimationActive={false} animationDuration={0} shared={false} cursor={{ fill: 'rgba(217,70,239,0.10)' }} />
-                      <Bar dataKey="votes" fill="url(#velocity-gradient)" radius={[7, 7, 0, 0]} isAnimationActive={false} />
+                      <Bar dataKey="votes" fill="url(#velocity-gradient)" radius={[7, 7, 0, 0]} isAnimationActive={false}>
+                        {telemetryData.map((point: any, index: number) => {
+                          const isHovered = hoveredMark?.chart === 'velocity' && hoveredMark.index === index;
+                          const hasHover = hoveredMark?.chart === 'velocity';
+                          return <Cell key={point.time} fill="url(#velocity-gradient)" opacity={hasHover ? (isHovered ? 1 : 0.25) : 1} stroke={isHovered ? '#FCE7F3' : 'transparent'} strokeWidth={isHovered ? 2 : 0} />;
+                        })}
+                      </Bar>
                     </BarChart>
                   </ResponsiveContainer>
                 ) : <div className="flex h-full items-center justify-center text-sm text-slate-300">No ballot events yet</div>}
@@ -748,13 +764,17 @@ export default function AuditPage() {
               <CardContent className={`relative ${chartHeight('booths')} pt-4`}>
                 {boothData.length ? (
                   <ResponsiveContainer width="100%" height="100%">
-                    <BarChart layout="vertical" data={boothData} margin={{ top: 14, right: 24, left: 16, bottom: 10 }} barCategoryGap="26%">
+                    <BarChart layout="vertical" data={boothData} margin={{ top: 14, right: 24, left: 16, bottom: 10 }} barCategoryGap="26%" onMouseMove={(state: any) => setChartHover('booth', state?.activeTooltipIndex)} onMouseLeave={() => clearChartHover('booth')}>
                       <defs>{boothData.map((booth: any, index: number) => <linearGradient key={booth.name} id={`booth-gradient-${index}`} x1="0" y1="0" x2="1" y2="0"><stop offset="0%" stopColor={booth.fill} stopOpacity={0.45} /><stop offset="100%" stopColor={booth.fill} /></linearGradient>)}</defs>
                       <CartesianGrid horizontal={false} stroke="rgba(148,163,184,0.20)" />
                       <XAxis type="number" tick={{ fontSize: 10, fill: '#CBD5E1' }} tickLine={false} axisLine={false} allowDecimals={false} />
                       <YAxis type="category" dataKey="name" width={88} tick={{ fontSize: 11, fill: '#E2E8F0' }} tickLine={false} axisLine={false} />
                       <RechartsTooltip content={ResultTooltip} isAnimationActive={false} animationDuration={0} shared={false} cursor={{ fill: 'rgba(251,146,60,0.08)' }} />
-                      <Bar dataKey="votes" radius={[0, 8, 8, 0]} label={{ position: 'right', fill: '#F8FAFC', fontSize: 12, fontWeight: 700 }} isAnimationActive={false}>{boothData.map((booth: any, index: number) => <Cell key={booth.name} fill={`url(#booth-gradient-${index})`} />)}</Bar>
+                      <Bar dataKey="votes" radius={[0, 8, 8, 0]} label={{ position: 'right', fill: '#F8FAFC', fontSize: 12, fontWeight: 700 }} isAnimationActive={false}>{boothData.map((booth: any, index: number) => {
+                        const isHovered = hoveredMark?.chart === 'booth' && hoveredMark.index === index;
+                        const hasHover = hoveredMark?.chart === 'booth';
+                        return <Cell key={booth.name} fill={`url(#booth-gradient-${index})`} opacity={hasHover ? (isHovered ? 1 : 0.25) : 1} stroke={isHovered ? '#FFEDD5' : 'transparent'} strokeWidth={isHovered ? 2 : 0} />;
+                      })}</Bar>
                     </BarChart>
                   </ResponsiveContainer>
                 ) : <div className="flex h-full items-center justify-center text-sm text-slate-300">No booth allocation data</div>}
@@ -771,9 +791,9 @@ export default function AuditPage() {
               </CardHeader>
               <CardContent className={`relative ${chartHeight('integrity')} pt-1`}>
                 <ResponsiveContainer width="100%" height="100%">
-                  <RadialBarChart cx="50%" cy="48%" innerRadius="66%" outerRadius="91%" barSize={18} data={[{ name: 'SHA-256 chain integrity', value: dashboard?.integrityScore ?? 0, fill: '#22D3EE' }]} startAngle={210} endAngle={-30}>
+                  <RadialBarChart cx="50%" cy="48%" innerRadius="66%" outerRadius="91%" barSize={18} data={[{ name: 'SHA-256 chain integrity', value: dashboard?.integrityScore ?? 0, fill: hoveredMark?.chart === 'integrity' ? '#CFFAFE' : '#22D3EE' }]} startAngle={210} endAngle={-30} onMouseEnter={() => setChartHover('integrity', 0)} onMouseLeave={() => clearChartHover('integrity')}>
                     <PolarAngleAxis type="number" domain={[0, 100]} tick={false} />
-                    <RadialBar background={{ fill: 'rgba(148,163,184,0.16)' }} dataKey="value" cornerRadius={12} />
+                    <RadialBar background={{ fill: 'rgba(148,163,184,0.16)' }} dataKey="value" cornerRadius={12} barSize={hoveredMark?.chart === 'integrity' ? 24 : 18} />
                     <RechartsTooltip content={ResultTooltip} isAnimationActive={false} animationDuration={0} trigger="item" />
                     <Label value={`${dashboard?.integrityScore ?? 0}%`} position="center" className="fill-white font-display text-4xl font-bold" />
                     <Label value="CHAIN VALID" position="center" dy={28} className="fill-cyan-200 text-[10px] font-bold" />
