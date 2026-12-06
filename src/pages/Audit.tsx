@@ -28,12 +28,17 @@ function getPartyColor(partyName: string, index: number): string {
 
 function ResultTooltip({ active, payload, label }: any) {
   if (!active || !payload?.length) return null;
-  const point = payload[0].payload;
+  const point = payload[0].payload || {};
   const isCumulative = typeof point.cumulativeVotes === 'number';
   const displayValue = isCumulative ? point.cumulativeVotes : payload[0].value;
+  const markLabel = point.fullName || point.name || point.time || label || 'Verified data point';
+  const timeWindow = point.windowEnd && point.windowEnd !== point.time
+    ? `${point.time} – ${point.windowEnd}`
+    : null;
   return (
     <div className="result-tooltip">
-      <p className="text-[10px] font-semibold uppercase tracking-[0.16em] text-sky-200">{point.fullName || point.name || label || 'Verified data point'}</p>
+      <p className="text-[10px] font-semibold uppercase tracking-[0.16em] text-sky-200">{markLabel}</p>
+      {timeWindow && <p className="mt-1 text-[10px] text-slate-300">Window: {timeWindow}</p>}
       <p className="mt-1 font-display text-lg font-bold text-white">{displayValue} <span className="text-xs font-normal text-slate-300">{isCumulative ? 'ballots accumulated' : 'verified votes'}</span></p>
       {isCumulative && <p className="mt-1 text-xs text-emerald-200">+{point.votes} ballot{point.votes === 1 ? '' : 's'} in this {point.granularity || 'time'} window</p>}
       {point.party && <p className="mt-1 text-xs text-slate-300">{point.party}</p>}
@@ -586,7 +591,7 @@ export default function AuditPage() {
                       <CartesianGrid horizontal={false} stroke="rgba(148,163,184,0.20)" />
                       <XAxis type="number" tick={{ fontSize: 11, fill: '#CBD5E1' }} axisLine={false} tickLine={false} allowDecimals={false} />
                       <YAxis type="category" dataKey="name" width={72} tick={{ fontSize: 12, fill: '#E2E8F0', fontWeight: 600 }} axisLine={false} tickLine={false} />
-                      <RechartsTooltip content={ResultTooltip} isAnimationActive={false} animationDuration={0} shared cursor={{ fill: 'rgba(255,255,255,0.05)' }} />
+                      <RechartsTooltip content={ResultTooltip} isAnimationActive={false} animationDuration={0} shared={false} cursor={{ fill: 'rgba(255,255,255,0.05)' }} />
                       <Bar dataKey="votes" radius={[0, 9, 9, 0]} isAnimationActive={false} label={{ position: 'right', fill: '#F8FAFC', fontSize: 12, fontWeight: 700 }}>
                         {barData.map((entry: any, index: number) => (
                           <Cell key={`bar-${index}`} fill={`url(#signal-gradient-${index})`} opacity={focusedCandidate && entry.candidateId !== focusedCandidate.candidateId ? 0.38 : 1} />
@@ -652,7 +657,7 @@ export default function AuditPage() {
                       <CartesianGrid vertical={false} stroke="rgba(148,163,184,0.20)" />
                       <XAxis dataKey="time" tick={{ fontSize: 10, fill: '#CBD5E1' }} tickLine={false} axisLine={false} tickFormatter={(value) => value.split(' ')[1] || value} minTickGap={32} />
                       <YAxis tick={{ fontSize: 10, fill: '#CBD5E1' }} tickLine={false} axisLine={false} allowDecimals={false} width={46} />
-                      <RechartsTooltip content={ResultTooltip} isAnimationActive={false} animationDuration={0} shared cursor={{ fill: 'rgba(217,70,239,0.10)' }} />
+                      <RechartsTooltip content={ResultTooltip} isAnimationActive={false} animationDuration={0} shared={false} cursor={{ fill: 'rgba(217,70,239,0.10)' }} />
                       <Bar dataKey="votes" fill="url(#velocity-gradient)" radius={[7, 7, 0, 0]} isAnimationActive={false} />
                     </BarChart>
                   </ResponsiveContainer>
@@ -676,7 +681,7 @@ export default function AuditPage() {
                       <CartesianGrid horizontal={false} stroke="rgba(148,163,184,0.20)" />
                       <XAxis type="number" tick={{ fontSize: 10, fill: '#CBD5E1' }} tickLine={false} axisLine={false} allowDecimals={false} />
                       <YAxis type="category" dataKey="name" width={88} tick={{ fontSize: 11, fill: '#E2E8F0' }} tickLine={false} axisLine={false} />
-                      <RechartsTooltip content={ResultTooltip} isAnimationActive={false} animationDuration={0} shared cursor={{ fill: 'rgba(251,146,60,0.08)' }} />
+                      <RechartsTooltip content={ResultTooltip} isAnimationActive={false} animationDuration={0} shared={false} cursor={{ fill: 'rgba(251,146,60,0.08)' }} />
                       <Bar dataKey="votes" radius={[0, 8, 8, 0]} label={{ position: 'right', fill: '#F8FAFC', fontSize: 12, fontWeight: 700 }} isAnimationActive={false}>{boothData.map((booth: any, index: number) => <Cell key={booth.name} fill={`url(#booth-gradient-${index})`} />)}</Bar>
                     </BarChart>
                   </ResponsiveContainer>
