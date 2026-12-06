@@ -172,11 +172,12 @@ const Dashboard = () => {
       const allElections = await apiService.getElections();
       setElections(allElections);
 
-      // Fetch blockchain status from the local IndexedDB blockchain
+      // Validate the underlying local ledger, but never expose its global
+      // block count as a voter's election count.
       try {
         const status = await apiService.getBlockchainStatus();
-        setBlockCount(status.blockCount);
         setChainValid(status.isValid);
+        if (!currentVoter) setBlockCount(status.blockCount);
       } catch (e) {
         console.warn('Failed to fetch blockchain status:', e);
         setBlockCount(0);
@@ -196,9 +197,14 @@ const Dashboard = () => {
           setAssignedBoothName(booth ? `${booth.name} (${booth.id})` : boothAssignment.booth_id);
           const voterElections = await apiService.getElectionsForVoter(currentVoter);
           setMappedElections(voterElections);
+          const electionBlockCounts = await Promise.all(
+            voterElections.map(election => apiService.getVoteCountByElection(election.id))
+          );
+          setBlockCount(electionBlockCounts.reduce((total, count) => total + count, 0));
         } else {
           setAssignedBoothName(null);
           setMappedElections([]);
+          setBlockCount(0);
         }
       }
 
@@ -270,14 +276,14 @@ const Dashboard = () => {
               </div>
               <div>
                 <p className="text-sm font-medium text-foreground">
-                  {chainValid ? 'Blockchain Verified' : 'Chain Integrity Issue!'}
+                  {chainValid ? 'Election Ledger Verified' : 'Chain Integrity Issue!'}
                 </p>
-                <p className="text-xs text-muted-foreground">{blockCount} blocks • SHA-256 linked • Tamper-proof</p>
+                <p className="text-xs text-muted-foreground">{blockCount} enrolled-election block{blockCount === 1 ? '' : 's'} • SHA-256 linked • Tamper-proof</p>
               </div>
             </div>
             <div className="flex items-center gap-1.5">
               <div className={`w-2 h-2 rounded-full ${chainValid ? 'bg-biochain-success' : 'bg-destructive'} animate-pulse`} />
-              <span className="text-xs text-foreground">Offline Secure</span>
+              <span className="text-xs text-foreground">Scoped ledger</span>
             </div>
           </CardContent>
         </Card>

@@ -15,7 +15,7 @@ export default function VerifyPage() {
   const [searchQuery, setSearchQuery] = useState('');
   const [isSearching, setIsSearching] = useState(false);
   const [verificationResult, setVerificationResult] = useState<MerkleVerificationResult | null>(null);
-  const [merkleRootMatch, setMerkleRootMatch] = useState<{ root: string; leafCount: number } | null>(null);
+  const [merkleRootMatch, setMerkleRootMatch] = useState<{ root: string; leafCount: number; electionTitle?: string } | null>(null);
   const [error, setError] = useState('');
   const [myVotes, setMyVotes] = useState<VoteRecord[]>([]);
   const [isLoadingVotes, setIsLoadingVotes] = useState(false);
@@ -56,6 +56,19 @@ export default function VerifyPage() {
       // enter a block/transaction hash for an individual-proof lookup.
       if (normalizedQuery === rootData.merkleRoot.toLowerCase()) {
         setMerkleRootMatch({ root: rootData.merkleRoot, leafCount: rootData.leafCount });
+        return;
+      }
+
+      // An election result carries its own Merkle commitment. Recognize this
+      // before attempting a transaction lookup, otherwise a valid election
+      // root is misleadingly reported as a missing vote.
+      const electionCommitment = await apiService.findElectionByMerkleRoot(normalizedQuery);
+      if (electionCommitment) {
+        setMerkleRootMatch({
+          root: normalizedQuery,
+          leafCount: electionCommitment.leafCount,
+          electionTitle: electionCommitment.election.title,
+        });
         return;
       }
 
@@ -122,9 +135,11 @@ export default function VerifyPage() {
               <div className="flex items-start gap-3">
                 <CheckCircle2 className="w-5 h-5 text-biochain-success shrink-0 mt-0.5" />
                 <div>
-                  <p className="font-medium text-biochain-success">Current Merkle Root Confirmed</p>
+                  <p className="font-medium text-biochain-success">{merkleRootMatch.electionTitle ? 'Election Merkle Root Confirmed' : 'Current Merkle Root Confirmed'}</p>
                   <p className="text-sm text-muted-foreground mt-1">
-                    This root represents all {merkleRootMatch.leafCount} vote transaction{merkleRootMatch.leafCount === 1 ? '' : 's'} in the local chain. To verify one vote, enter that vote’s block/transaction hash from the receipt, Explorer, or Recent Votes list.
+                    {merkleRootMatch.electionTitle
+                      ? <>This root is the cryptographic commitment for <span className="font-medium text-foreground">{merkleRootMatch.electionTitle}</span> and covers {merkleRootMatch.leafCount} ballot{merkleRootMatch.leafCount === 1 ? '' : 's'}.</>
+                      : <>This root represents all {merkleRootMatch.leafCount} vote transaction{merkleRootMatch.leafCount === 1 ? '' : 's'} in the local chain. To verify one vote, enter that vote’s block/transaction hash from the receipt, Explorer, or Recent Votes list.</>}
                   </p>
                   <p className="font-mono text-xs text-foreground break-all mt-3">{merkleRootMatch.root}</p>
                 </div>

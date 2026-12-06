@@ -95,6 +95,11 @@ export default function AuditPage() {
 
   const handleAnalyze = async () => {
     if (!selectedElection) return;
+    if (selectedElection.status !== 'completed') {
+      setAnalytics(null);
+      setError('Candidate standings and result analytics are sealed until this election is completed.');
+      return;
+    }
     setAnalyticsLoading(true);
     setError('');
     setPublishSuccess(false);
@@ -116,6 +121,10 @@ export default function AuditPage() {
 
   const handlePublish = async () => {
     if (!selectedElection) return;
+    if (selectedElection.status !== 'completed') {
+      setError('Only completed elections can publish official results.');
+      return;
+    }
     setPublishing(true);
     setError('');
 
@@ -178,7 +187,7 @@ export default function AuditPage() {
       largestBooth,
       cumulativeTrend,
       candidates: analytics.results?.length || 0,
-      integrityScore: analytics.blockchain.masterValid ? 100 : 0,
+      integrityScore: analytics.blockchain.chainValid ? 100 : 0,
     };
   }, [analytics]);
 
@@ -207,7 +216,7 @@ export default function AuditPage() {
           <p className="text-muted-foreground mt-1">Real-time local blockchain transparency & verification</p>
         </div>
 
-        {isAdmin && analytics && (
+        {isAdmin && selectedElection?.status === 'completed' && analytics && (
           <Button
             onClick={handlePublish}
             disabled={publishing || publishSuccess || analytics.totalVotes === 0}
@@ -244,11 +253,13 @@ export default function AuditPage() {
           </div>
           <Button
             onClick={handleAnalyze}
-            disabled={!selectedElection || analyticsLoading}
+            disabled={!selectedElection || selectedElection.status !== 'completed' || analyticsLoading}
             className="w-full md:w-auto h-11 mt-auto"
           >
             {analyticsLoading ? (
               <><Loader2 className="w-4 h-4 mr-2 animate-spin" /> Analyzing Blockchain...</>
+            ) : selectedElection && selectedElection.status !== 'completed' ? (
+              <><LockKeyhole className="w-4 h-4 mr-2" /> Results Sealed</>
             ) : (
               <><Database className="w-4 h-4 mr-2" /> Analyze Results</>
             )}
@@ -282,7 +293,19 @@ export default function AuditPage() {
         </Card>
       )}
 
-      {analytics && (
+      {selectedElection && selectedElection.status !== 'completed' && (
+        <Card className="glass border-primary/20">
+          <CardContent className="flex flex-col items-center px-6 py-14 text-center">
+            <div className="mb-4 rounded-2xl bg-primary/10 p-4"><LockKeyhole className="h-8 w-8 text-primary" /></div>
+            <h2 className="font-display text-xl font-bold text-foreground">Results are sealed</h2>
+            <p className="mt-2 max-w-lg text-sm leading-relaxed text-muted-foreground">
+              <span className="font-medium text-foreground">{selectedElection.title}</span> is currently {selectedElection.status}. Candidate standings, vote totals, Merkle commitment details, and result analytics will be available only after the election is marked completed.
+            </p>
+          </CardContent>
+        </Card>
+      )}
+
+      {analytics && selectedElection?.status === 'completed' && (
         <motion.div initial={{ opacity: 0, y: 20 }} animate={{ opacity: 1, y: 0 }} className="space-y-6">
 
           {/* Presentation hero: all figures below are calculated from the selected election's blocks. */}
@@ -304,7 +327,7 @@ export default function AuditPage() {
                   </h2>
                   <p className="mt-2 text-sm leading-relaxed text-muted-foreground md:text-base">
                     Election result calculated directly from cryptographically linked local vote blocks.
-                    {analytics.blockchain.masterValid ? ' Every inspected chain link is intact.' : ' Integrity attention is required.'}
+                    {analytics.blockchain.chainValid ? ' Every inspected chain link is intact.' : ' Integrity attention is required.'}
                   </p>
                 </div>
                 <div className="rounded-2xl border border-biochain-success/25 bg-background/45 px-5 py-4 backdrop-blur-sm">
@@ -351,7 +374,7 @@ export default function AuditPage() {
               <CardContent className="p-4">
                 <div className="mb-3 flex items-center justify-between"><ShieldCheck className="h-4 w-4 text-biochain-success" /><span className="text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">Integrity</span></div>
                 <p className="font-display text-3xl font-bold text-biochain-success">{dashboard?.integrityScore}%</p>
-                <p className="mt-1 text-xs text-muted-foreground">{analytics.blockchain.masterValid ? 'Chain links valid' : 'Chain needs review'}</p>
+                <p className="mt-1 text-xs text-muted-foreground">{analytics.blockchain.chainValid ? 'Chain links valid' : 'Chain needs review'}</p>
               </CardContent>
             </Card>
 
@@ -607,7 +630,7 @@ export default function AuditPage() {
                     <Label value="CHAIN VALID" position="center" dy={28} className="fill-cyan-200 text-[10px] font-bold" />
                   </RadialBarChart>
                 </ResponsiveContainer>
-                <div className="absolute bottom-5 left-5 right-5 grid grid-cols-2 gap-3 text-center"><div className="rounded-lg border border-white/10 bg-slate-950/40 px-2 py-2"><p className="font-mono text-sm font-bold text-white">{analytics.blockchain.leafCount}</p><p className="text-[9px] uppercase tracking-wider text-slate-300">Merkle leaves</p></div><div className="rounded-lg border border-white/10 bg-slate-950/40 px-2 py-2"><p className="font-mono text-sm font-bold text-white">{analytics.blockchain.masterBlocks}</p><p className="text-[9px] uppercase tracking-wider text-slate-300">Chain blocks</p></div></div>
+                <div className="absolute bottom-5 left-5 right-5 grid grid-cols-2 gap-3 text-center"><div className="rounded-lg border border-white/10 bg-slate-950/40 px-2 py-2"><p className="font-mono text-sm font-bold text-white">{analytics.blockchain.leafCount}</p><p className="text-[9px] uppercase tracking-wider text-slate-300">Merkle leaves</p></div><div className="rounded-lg border border-white/10 bg-slate-950/40 px-2 py-2"><p className="font-mono text-sm font-bold text-white">{analytics.blockchain.electionBlockCount}</p><p className="text-[9px] uppercase tracking-wider text-slate-300">Election blocks</p></div></div>
               </CardContent>
             </Card>
           </div>
@@ -765,7 +788,9 @@ export default function AuditPage() {
                 </div>
                 <p className="text-xs text-muted-foreground flex gap-2">
                   <Info className="w-4 h-4 shrink-0 text-primary" />
-                  The Merkle Root cryptographically proves the integrity of every vote. Any change to any vote will completely change this root hash.
+                  {analytics.blockchain.leafCount === 0
+                    ? 'No ballots have been cast for this election. The zero hash is its empty Merkle commitment.'
+                    : 'This Merkle Root cryptographically proves the integrity of every ballot in this election. Any change to an included ballot will completely change this root hash.'}
                 </p>
               </CardContent>
             </Card>

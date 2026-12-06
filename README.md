@@ -1,3 +1,67 @@
+<div align="center">
+
+# BioChain Vote
+
+### A transparent, offline-first election platform with cryptographic auditability.
+
+**Identity → Booth assignment → Ballot → SHA-256 ledger → Merkle proof → Published result**
+
+[![React](https://img.shields.io/badge/React-18-61DAFB?logo=react&logoColor=white)](https://react.dev/)
+[![TypeScript](https://img.shields.io/badge/TypeScript-5-3178C6?logo=typescript&logoColor=white)](https://www.typescriptlang.org/)
+[![Vite](https://img.shields.io/badge/Vite-5-646CFF?logo=vite&logoColor=white)](https://vitejs.dev/)
+[![Supabase](https://img.shields.io/badge/Supabase-Publish%20target-3ECF8E?logo=supabase&logoColor=white)](https://supabase.com/)
+
+</div>
+
+> **BioChain Vote is a presentation-ready prototype for verifiable digital elections.** It combines a polished voter experience with an offline-first, tamper-evident ledger—so a ballot can be cast, audited, and independently verified even when connectivity is unreliable.
+
+---
+
+## Why BioChain Vote
+
+Elections need more than a result screen. They need a chain of evidence that voters, election officers, and auditors can understand.
+
+BioChain Vote makes that chain visible:
+
+| Stage | What happens |
+| --- | --- |
+| **1. Identity** | A voter is recognized and assigned to a specific booth. |
+| **2. Eligibility** | Only elections explicitly mapped to that booth become available. |
+| **3. Ballot** | A vote is recorded locally as a SHA-256 linked ledger block. |
+| **4. Proof** | The vote is included in a Merkle tree and can be verified from its transaction hash. |
+| **5. Results** | Election analytics, winner details, and the result Merkle commitment are calculated from verified ballots. |
+| **6. Publish** | Ledger records and completed-election result metadata can be published to Supabase. |
+
+## Core capabilities
+
+- **Booth-scoped elections** — voters see only elections and booths assigned to their identity.
+- **Offline-first ledger** — the local IndexedDB blockchain remains the source of immediate voting and verification.
+- **Tamper-evident blocks** — every block carries a hash, previous hash, timestamp, nonce, and ballot payload.
+- **Merkle inclusion proofs** — verify a transaction hash against the current Merkle root, including odd-sized trees.
+- **Election-aware Explorer** — administrators can inspect the global chain; voters are constrained to their allowed election/booth view.
+- **Beautiful result intelligence** — candidate standings, turnout, ballot velocity, cumulative flow, booth distribution, and integrity signals.
+- **Result access boundaries** — a voter can view results only for elections assigned to their booth.
+- **QR identity and booth passes** — standards-compliant, camera-scannable QR codes encode separate HTTPS app routes for credentials and booth passes.
+- **CSV administration** — import election, candidate, booth, and voter records in bulk.
+- **Supabase publishing** — persist blocks, votes, mappings, and published-result metadata when connected.
+
+## System design
+
+```text
+┌─────────────────┐       ┌──────────────────────┐
+│ Voter identity  │──────▶│ Booth + election map │
+└─────────────────┘       └──────────┬───────────┘
+                                     │ eligible election only
+                                     ▼
+┌─────────────────┐       ┌──────────────────────┐
+│ Vote interface  │──────▶│ IndexedDB blockchain │
+└─────────────────┘       │ SHA-256 hash chain   │
+                          └──────────┬───────────┘
+                                     │
+                    ┌────────────────┼────────────────┐
+                    ▼                ▼                ▼
+             Merkle proofs     Explorer/Audit    Supabase publish
+```
 
 ### Local ledger model
 

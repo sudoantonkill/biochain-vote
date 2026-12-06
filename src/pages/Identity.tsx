@@ -43,14 +43,15 @@ export default function IdentityPage() {
           apiService.getVoterBooth(currentVoter.id),
         ]);
 
-        setChainInfo({
-          length: bcStatus.blockCount,
-          is_valid: bcStatus.isValid,
-          booths: boothDetails,
-        });
+        let enrolledElectionBlockCount = 0;
 
         if (boothAssignment?.assigned) {
           const booth = boothDetails.find((b: any) => b.booth_id === boothAssignment.booth_id);
+          const voterElections = await apiService.getElectionsForVoter(currentVoter);
+          const electionBlockCounts = await Promise.all(
+            voterElections.map(election => apiService.getVoteCountByElection(election.id))
+          );
+          enrolledElectionBlockCount = electionBlockCounts.reduce((total, count) => total + count, 0);
           setAssignedBooth({
             booth_id: boothAssignment.booth_id,
             booth_name: booth?.name || boothAssignment.booth_id,
@@ -60,6 +61,14 @@ export default function IdentityPage() {
         } else {
           setAssignedBooth({ booth_id: '', booth_name: '', constituency: '', assigned: false });
         }
+
+        setChainInfo({
+          // Voters receive only the ledger count for their assigned elections;
+          // the global chain length must not be presented as their result data.
+          length: enrolledElectionBlockCount,
+          is_valid: bcStatus.isValid,
+          booths: boothDetails,
+        });
       } catch {
         setChainInfo(null);
         setAssignedBooth(null);
@@ -239,7 +248,7 @@ export default function IdentityPage() {
                 <p className="text-sm text-foreground">{currentVoter.constituency || 'N/A'}</p>
               </div>
               <div>
-                <p className="text-xs text-muted-foreground">Blockchain Blocks</p>
+                <p className="text-xs text-muted-foreground">Enrolled Election Blocks</p>
                 <p className="text-sm text-foreground">{chainInfo?.length || 0}</p>
               </div>
             </div>

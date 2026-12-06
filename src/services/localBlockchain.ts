@@ -504,10 +504,12 @@ export const localBlockchain = {
             boothBreakdown[bid].candidates[cid] = (boothBreakdown[bid].candidates[cid] || 0) + 1;
         }
 
-        // Chain stats
-        const chain = await this.getChain();
+        // Integrity data must be scoped to this election. Using the global
+        // Merkle root here would make a new zero-ballot election appear to
+        // contain another election's ballots. The chain-validity check still
+        // validates the underlying local hash chain as a whole.
         const verification = await this.verifyChain();
-        const merkle = await this.getMerkleRoot();
+        const electionMerkle = await this.getElectionMerkleRoot(electionId);
 
         return {
             electionId,
@@ -519,10 +521,10 @@ export const localBlockchain = {
             timeSeries,
             boothBreakdown: Object.values(boothBreakdown),
             blockchain: {
-                masterBlocks: chain.length,
-                masterValid: verification.valid,
-                merkleRoot: merkle.merkleRoot,
-                leafCount: merkle.leafCount,
+                electionBlockCount: voteBlocks.length,
+                chainValid: verification.valid,
+                merkleRoot: electionMerkle.merkleRoot,
+                leafCount: electionMerkle.leafCount,
                 totalBooths: Object.keys(boothBreakdown).length,
             },
         };

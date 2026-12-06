@@ -248,6 +248,19 @@ export const apiService = {
     return blocks.length;
   },
 
+  /** Locate an election-specific Merkle commitment for the verifier UI. */
+  async findElectionByMerkleRoot(merkleRoot: string): Promise<{ election: ElectionRecord; leafCount: number } | null> {
+    const elections = await electionDB.getAll();
+    const normalizedRoot = merkleRoot.trim().toLowerCase();
+    for (const election of elections) {
+      const commitment = await localBlockchain.getElectionMerkleRoot(election.id);
+      if (commitment.merkleRoot.toLowerCase() === normalizedRoot) {
+        return { election, leafCount: commitment.leafCount };
+      }
+    }
+    return null;
+  },
+
   /** Get election results with candidate vote counts — from local blockchain */
   async getElectionResults(electionId: string): Promise<{
     candidate: CandidateRecord;
@@ -276,6 +289,11 @@ export const apiService = {
 
   /** Get comprehensive election analytics from the local blockchain, enriched with candidate names */
   async getElectionAnalytics(electionId: string): Promise<any> {
+    const election = await electionDB.getById(electionId);
+    if (!election) throw new Error('Election not found.');
+    if (election.status !== 'completed') {
+      throw new Error('Candidate standings and result analytics are available only after the election is completed.');
+    }
     const rawAnalytics = await localBlockchain.getElectionAnalytics(electionId);
     const candidates = await candidateDB.getByElection(electionId);
     
@@ -341,6 +359,11 @@ export const apiService = {
    * Uploads all vote counts to the central server.
    */
   async publishResults(electionId: string): Promise<{ success: boolean; publishedVotes: number }> {
+    const election = await electionDB.getById(electionId);
+    if (!election) throw new Error('Election not found.');
+    if (election.status !== 'completed') {
+      throw new Error('Only completed elections can publish official results.');
+    }
     const voteBlocks = await localBlockchain.getVoteBlocksByElection(electionId);
     
     function hashToUUID(hash: string): string {
